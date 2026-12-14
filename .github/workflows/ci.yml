@@ -1,0 +1,39 @@
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: f5q-rs
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Check out the SHA-256 repository
+        working-directory: .
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" f5q-rs
+          git -C f5q-rs fetch --no-tags origin "$GITHUB_REF"
+          git -C f5q-rs checkout --detach "$GITHUB_SHA"
+      - run: bash scripts/dev/sync-bigip-dependencies.sh
+      - run: rustup update stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -A clippy::assert_is_empty
+      - run: cargo test --locked --workspace --all-features
+      - run: cargo test --locked -p tcl-bigip-query --no-default-features --features x509 --test x509_only
+      - run: cargo clippy --locked -p f5-cli --no-default-features --lib -- -D warnings
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked -p tcl-bigip-query --no-default-features --features x509 --target wasm32-unknown-unknown
+        env:
+          CC_wasm32_unknown_unknown: clang

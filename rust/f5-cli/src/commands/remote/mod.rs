@@ -1,0 +1,39 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! Remote-access helpers for the `f5` CLI.
+//!
+//! Hosts the credential resolver (`auth`), the iControl REST transport (`rest`),
+//! the single-object pull/push request shaping (`object_io`), ASCII-safe
+//! pretty-printed JSON rendering (`json_compat`), and the SSH/scp transport
+//! (`ssh`) shared by the `fetch` / `push` / `pull` verbs.
+
+pub mod auth;
+pub mod json_compat;
+pub mod object_io;
+pub mod rest;
+pub mod ssh;
+
+/// Render a file-I/O error in the `[Errno N] <strerror>: '<path>'` format.
+/// Used by `f5 push` for its missing-file / permission errors.
+#[must_use]
+pub fn os_error_string(err: &std::io::Error, path: &str) -> String {
+    if let Some(errno) = err.raw_os_error() {
+        let strerror = strerror(errno);
+        format!("[Errno {errno}] {strerror}: '{path}'")
+    } else {
+        format!("{err}: '{path}'")
+    }
+}
+
+/// The libc `strerror` text for the handful of errnos a file read surfaces.
+/// Matches the GNU/Linux messages of the CI / dev target.
+fn strerror(errno: i32) -> &'static str {
+    match errno {
+        2 => "No such file or directory",
+        13 => "Permission denied",
+        21 => "Is a directory",
+        20 => "Not a directory",
+        _ => "I/O error",
+    }
+}

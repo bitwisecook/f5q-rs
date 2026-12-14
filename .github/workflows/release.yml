@@ -1,0 +1,104 @@
+name: Release f5-query
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            image: registry.access.redhat.com/ubi8/ubi-minimal:8.10
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            image: registry.access.redhat.com/ubi8/ubi-minimal:8.10
+          - os: ubuntu-24.04
+            target: riscv64gc-unknown-linux-gnu
+            image: ubuntu:22.04
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-26-intel
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source and dependencies
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" f5q-rs
+          git -C f5q-rs fetch --no-tags origin "$GITHUB_REF"
+          git -C f5q-rs checkout --detach "$GITHUB_SHA"
+          bash f5q-rs/scripts/dev/sync-bigip-dependencies.sh
+      - name: Build and verify the release binary
+        env:
+          IMAGE: ${{ matrix.image }}
+          TARGET: ${{ matrix.target }}
+          TCL_LSP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0-proof' }}
+        run: |
+          cd f5q-rs
+          rustup update stable
+          export GIT_HASH="${GITHUB_SHA:0:8}"
+          if [[ -z "$IMAGE" ]]; then
+            bash scripts/dev/build-release.sh "$TARGET"
+          else
+            docker run --rm \
+              --env GIT_HASH --env TCL_LSP_VERSION \
+              --env CARGO_HOME=/cargo --env RUSTUP_HOME=/rustup \
+              --env PATH=/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+              --volume "$GITHUB_WORKSPACE:/work" \
+              --volume "$HOME/.cargo:/cargo" --volume "$HOME/.rustup:/rustup" \
+              --workdir /work/f5q-rs "$IMAGE" bash scripts/dev/build-release.sh "$TARGET"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f5-query-${{ matrix.target }}
+          path: f5q-rs/dist/
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: f5-query-*
+          path: dist
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.6.5'
+      - name: Generate and sign the checksum manifest
+        working-directory: dist
+        run: |
+          sha256sum f5-query-* > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.cosign.bundle SHA256SUMS
+      - name: Publish f5q assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" f5-query-* SHA256SUMS SHA256SUMS.cosign.bundle
+          else
+            gh release create "$GITHUB_REF_NAME" f5-query-* SHA256SUMS SHA256SUMS.cosign.bundle --verify-tag --generate-notes
+          fi

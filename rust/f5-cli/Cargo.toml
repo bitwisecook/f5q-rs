@@ -1,0 +1,67 @@
+# Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "f5-cli"
+publish.workspace = true
+description = "The `f5-query` BIG-IP / iRules CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "f5-query"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+tcl-dialect = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+tcl-version = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
+clap_complete = { version = "4", optional = true }
+anyhow = { version = "1", optional = true }
+tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-bigip = { workspace = true }
+tcl-bigip-io = { workspace = true }
+tcl-bigip-rest = { workspace = true, features = ["ssh"], optional = true }
+tcl-bigip-query = { path = "../tcl-bigip-query", optional = true }
+tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+tcl-lsp-core = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+indexmap = "2"
+# UTC fetch timestamps and credential prompts.
+jiff = { version = "1", default-features = false, features = ["std"], optional = true }
+rpassword = { version = "7", optional = true }
+# `encrypt-secrets` / `decrypt-secrets`: F5 master-key (`f5mku`) AES-ECB crypto,
+# now in the shared, wasm-friendly `tcl-f5mku` crate.
+tcl-f5mku = { workspace = true }
+
+[features]
+default = ["cli"]
+cli = [
+    "dep:tcl-dialect",
+    "dep:tcl-version",
+    "dep:clap",
+    "dep:clap_complete",
+    "dep:anyhow",
+    "dep:tcl-bigip-rest",
+    "dep:tcl-bigip-query",
+    "dep:tcl-core-types",
+    "dep:tcl-lexer",
+    "dep:tcl-lsp-core",
+    "dep:tcl-registry",
+    "dep:jiff",
+    "dep:rpassword",
+]
+
+[lints]
+workspace = true
