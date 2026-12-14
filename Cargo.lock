@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "f5-cli"
-version = "0.1.0"
+version = "2.2.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -865,7 +865,6 @@ dependencies = [
  "tcl-lexer",
  "tcl-lsp-core",
  "tcl-registry",
- "tcl-version",
 ]
 
 [[package]]
@@ -2681,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "tcl-bigip-query"
-version = "0.1.0"
+version = "2.2.7"
 dependencies = [
  "base64",
  "dns-lookup",
@@ -3117,11 +3116,6 @@ dependencies = [
 
 [[package]]
 name = "tcl-userdirs"
-version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
-
-[[package]]
-name = "tcl-version"
 version = "0.1.0"
 source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 

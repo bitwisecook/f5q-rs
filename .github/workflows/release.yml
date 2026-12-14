@@ -47,16 +47,15 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           TARGET: ${{ matrix.target }}
-          TCL_LSP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0-proof' }}
+          F5Q_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           cd f5q-rs
           rustup update stable
-          export GIT_HASH="${GITHUB_SHA:0:8}"
           if [[ -z "$IMAGE" ]]; then
             bash scripts/dev/build-release.sh "$TARGET"
           else
             docker run --rm \
-              --env GIT_HASH --env TCL_LSP_VERSION \
+              --env F5Q_RELEASE_TAG \
               --env CARGO_HOME=/cargo --env RUSTUP_HOME=/rustup \
               --env PATH=/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
               --volume "$GITHUB_WORKSPACE:/work" \

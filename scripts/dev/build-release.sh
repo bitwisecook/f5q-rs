@@ -37,9 +37,8 @@ case "$target" in
     *-unknown-linux-gnu) bash scripts/verify-glibc-baseline.sh 2.28 "$binary" ;;
 esac
 reported=$("${runner[@]}" "$binary" --version)
-expected="${TCL_LSP_VERSION#v}+g$GIT_HASH"
-if [[ "$reported" != *" $expected" ]]; then
-    printf 'Expected a version ending in %s, received %s\n' "$expected" "$reported" >&2
+if [[ -n "${F5Q_RELEASE_TAG:-}" && "$reported" != "f5-query ${F5Q_RELEASE_TAG#v}" ]]; then
+    printf 'Release tag %s does not match the binary version %s\n' "$F5Q_RELEASE_TAG" "$reported" >&2
     exit 1
 fi
 

@@ -56,6 +56,9 @@ pub mod runner;
 pub mod special;
 pub mod value;
 
+/// Version of the query engine shared by the CLI and its consumers.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub use architecture::build_architecture;
 pub use ast::{Expr, LitValue, PathStep, Program};
 pub use edit_plan::{AppliedSource, EditOp, EditPlan, apply};
