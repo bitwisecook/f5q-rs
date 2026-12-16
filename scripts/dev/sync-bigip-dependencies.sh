@@ -4,13 +4,10 @@
 
 set -euo pipefail
 
-case "$#:${1:-}" in
-    0:|1:--query-only) ;;
-    *)
-        echo "Usage: bash scripts/dev/sync-bigip-dependencies.sh [--query-only]" >&2
-        exit 2
-        ;;
-esac
+if (( $# != 0 )); then
+    echo "Usage: bash scripts/dev/sync-bigip-dependencies.sh" >&2
+    exit 2
+fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
@@ -54,6 +51,4 @@ fetch_pinned_dependency() (
 
 fetch_pinned_dependency bigip-conf-rs
 bash "$root/../bigip-conf-rs/scripts/dev/sync-bigip-conf-tree-rs.sh"
-if [[ "${1:-}" != --query-only ]]; then
-    fetch_pinned_dependency bigip-control-rs
-fi
+fetch_pinned_dependency bigip-control-rs
