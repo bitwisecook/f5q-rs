@@ -12,15 +12,15 @@ use std::{
 
 use anyhow::{Context, anyhow, bail};
 
-use serde::Deserialize;
-use serde_json::json;
-use tcl_bigip_io::PassphraseOptions;
-use tcl_bigip_rest::{
+use bigip_archive::PassphraseOptions;
+use bigip_control::{
     archive::{ArchiveDriver, Format},
     estate::{Manifest, Plan},
     lifecycle::{ObjectId, Observation},
-    managed::ReadDriver,
+    observe::ObservationSource,
 };
+use serde::Deserialize;
+use serde_json::json;
 
 #[derive(Deserialize)]
 struct Input {
@@ -41,6 +41,12 @@ pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
     let input: Input =
         serde_json::from_reader(BufReader::new(file)).context("decoding estate manifest")?;
     let archives = load_archives(&input.manifest, archive)?;
+    let writers: BTreeMap<_, _> = input
+        .manifest
+        .authorities
+        .iter()
+        .map(|(authority, binding)| (authority.clone(), binding.writer.clone()))
+        .collect();
     let plan = Plan::build(input.manifest)?;
     let mut observed = BTreeMap::new();
     for entry in input.observed {
@@ -48,12 +54,15 @@ pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
             bail!("duplicate estate observation");
         }
     }
-    let bound_sources = archives
-        .iter()
-        .map(|(writer, source)| (writer.clone(), source as &dyn ReadDriver))
-        .collect();
-    for (id, observation) in plan.inspect(&bound_sources) {
-        if observed.insert(id, observation?).is_some() {
+    for step in plan.steps() {
+        let id = &step.object.id;
+        let writer = &writers[&id.authority];
+        let Some(source) = archives.get(writer) else {
+            continue;
+        };
+        let observation = ObservationSource::observe(source, writer, id, &step.object.desired)
+            .map_err(|error| anyhow!("{id:?}: {}", error.message))?;
+        if observed.insert(id.clone(), observation).is_some() {
             bail!("estate observations overlap with an explicitly bound archive");
         }
     }

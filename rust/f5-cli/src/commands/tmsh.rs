@@ -10,9 +10,9 @@
 
 use std::path::Path;
 
+use bigip_archive::read_path;
 use tcl_bigip::parser::parse_bigip_conf;
 use tcl_bigip::tmsh_emit::emit_tmsh;
-use tcl_bigip_io::read_path;
 use tcl_cli_support::OutputTarget;
 
 /// The kinds accepted by `--include`.

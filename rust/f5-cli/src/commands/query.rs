@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use tcl_bigip_io::{read_path, read_ucs_member, resolve_passphrase};
+use bigip_archive::{read_path, read_ucs_member, resolve_passphrase};
 use tcl_bigip_query::value::Value;
 use tcl_bigip_query::{QueryError, QueryOptions, QueryResult, output, run_query};
 
@@ -49,7 +49,7 @@ use crate::cli::FormatArgs;
 use tcl_cli_support::difflib;
 
 /// Percent-decode a URI component (the inverse of the `file_uri` encoder in
-/// `tcl-bigip-io`), so a `config_uri` round-trips back to the on-disk path.
+/// `bigip-archive`), so a `config_uri` round-trips back to the on-disk path.
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -123,7 +123,7 @@ fn make_ucs_cert_reader() -> tcl_bigip_query::eval::UcsCertReader {
 /// enumerate a source's forensic UCS members (metadata) or read one member's
 /// content, decrypting the archive as needed with the shared passphrase.
 fn make_files_reader() -> tcl_bigip_query::eval::FilesReader {
-    use tcl_bigip_io::{MemberScope, list_ucs_members};
+    use bigip_archive::{MemberScope, list_ucs_members};
     use tcl_bigip_query::eval::FileOp;
 
     let opts = crate::cli::PassphraseArgs::default().to_options();
@@ -459,7 +459,7 @@ fn parse_input_args(args: &InputArgs) -> Result<ParsedInputArgs, String> {
 fn load_side_inputs(
     parsed: &ParsedInputArgs,
     path_for_uri: &[(String, String)],
-    opts: &tcl_bigip_io::PassphraseOptions,
+    opts: &bigip_archive::PassphraseOptions,
 ) -> Result<Vec<tcl_bigip_query::SideInput>, (String, u8)> {
     let mut side_inputs: Vec<tcl_bigip_query::SideInput> = Vec::new();
     let mut side_names: std::collections::HashMap<String, String> =
@@ -535,7 +535,7 @@ fn load_one_side_input(
     flag: &str,
     spec: tcl_bigip_query::InputSpec,
     path_for_uri: &[(String, String)],
-    opts: &tcl_bigip_io::PassphraseOptions,
+    opts: &bigip_archive::PassphraseOptions,
     side_inputs: &mut Vec<tcl_bigip_query::SideInput>,
     side_names: &mut std::collections::HashMap<String, String>,
     side_uris: &mut std::collections::HashSet<String>,
@@ -1089,7 +1089,7 @@ mod ucs_cert_tests {
         );
         let pass = crate::cli::PassphraseArgs::default().to_options();
         let (uri, src) =
-            tcl_bigip_io::read_path(fixture, false, &pass).expect("UCS reads as an SCF");
+            bigip_archive::read_path(fixture, false, &pass).expect("UCS reads as an SCF");
         let opts = tcl_bigip_query::QueryOptions {
             ucs_cert_reader: Some(make_ucs_cert_reader()),
             ..tcl_bigip_query::QueryOptions::default()

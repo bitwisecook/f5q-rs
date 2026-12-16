@@ -27,9 +27,10 @@ missing_panics_doc = "allow"
 
 [workspace.dependencies]
 tcl-bigip = { path = "../bigip-conf-rs/rust/tcl-bigip" }
-tcl-bigip-io = { path = "../bigip-conf-rs/rust/tcl-bigip-io" }
+bigip-archive = { path = "../bigip-conf-tree-rs/crates/bigip-archive" }
 tcl-f5mku = { path = "../bigip-conf-rs/rust/tcl-f5mku" }
-tcl-bigip-rest = { path = "../bigip-control-rs/rust/tcl-bigip-rest" }
+bigip-control = { path = "../bigip-control-rs/crates/bigip-control" }
+bigip-control-protocol = { path = "../bigip-control-rs/bindings/protocol" }
 
 [patch."https://github.com/bitwisecook/tcl-lsp"]
 tcl-bigip = { path = "../bigip-conf-rs/rust/tcl-bigip" }

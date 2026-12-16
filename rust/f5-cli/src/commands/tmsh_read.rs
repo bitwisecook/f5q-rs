@@ -3,12 +3,12 @@
 
 use std::io::{self, Write};
 
-use serde_json::{Map, Value};
-use tcl_bigip::value::ObjectPath;
-use tcl_bigip_rest::{
+use bigip_control::{
     lifecycle::{Kind, ObjectId},
     managed::{ReadDriver, TmshDriver},
 };
+use serde_json::{Map, Value};
+use tcl_bigip::value::ObjectPath;
 
 use crate::cli::{ProfileConnection, TmshCarrier, TmshKind};
 

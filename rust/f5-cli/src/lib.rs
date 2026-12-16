@@ -380,7 +380,7 @@ fn dispatch(command: &Command) -> anyhow::Result<u8> {
         Command::Binding => {
             use std::io::{Read, Write};
 
-            use tcl_bigip_rest::bindings::{MAX_REQUEST_BYTES, invoke_bytes};
+            use bigip_control_protocol::{MAX_REQUEST_BYTES, invoke_bytes};
             let mut request = Vec::new();
             std::io::stdin()
                 .take((MAX_REQUEST_BYTES as u64) + 1)

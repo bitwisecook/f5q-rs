@@ -19,9 +19,9 @@ use jiff::Timestamp;
 
 use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials, xdg_cache_dir};
 use super::remote::{rest, ssh};
-use tcl_bigip_rest::api::Error as RestError;
-use tcl_bigip_rest::appliance::{UcsCollectionError, UcsName};
-use tcl_bigip_rest::managed::{NativeAppliance, allows_ssh_fallback};
+use bigip_control::api::Error as RestError;
+use bigip_control::appliance::{UcsCollectionError, UcsName};
+use bigip_control::managed::{NativeAppliance, allows_ssh_fallback};
 
 /// Parameters for [`run_fetch`].
 pub struct FetchArgs<'a> {
@@ -173,7 +173,7 @@ fn via_rest(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, RestEr
             UcsCollectionError::Save { source, .. } if allows_ssh_fallback(&source) => source,
             other => RestError::Response(other.to_string()),
         })?;
-    let scf_text = tcl_bigip_io::ucs_to_scf(&ucs_data, false)
+    let scf_text = bigip_archive::ucs_to_scf(&ucs_data, false)
         .map_err(|e| RestError::Response(e.to_string()))?;
     let keep_ucs = matches!(args.fmt, "ucs" | "both");
     Ok(FetchResult {

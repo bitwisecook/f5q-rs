@@ -17,18 +17,18 @@ tcl-bigip = { workspace = true }
 # The shared native-stack safety-net primitive — see
 # `value.rs`'s `MAX_VALUE_WALK_DEPTH`. Dependency-free leaf crate, so it
 # stays wasm-safe for the report/console build too.
-tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 # The real Tcl tokeniser, for parsing the architecture-manifest DSL (device /
 # link / zone / interface / dns-zone / maps). Core lexer only (no `html`), so it
 # stays wasm-safe for the report/console build.
-tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 # Profile / event registry — the source of truth for a profile's protocol
 # stack `layer`, used to sort profiles into traffic order. Pure data + logic,
 # so it stays wasm-safe for the report/console build.
-tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 # Shared Tcl semantics layer — `string match` glob (`Tcl_StringCaseMatch`) for
 # the forensic file builtins. Pure `&str` logic, wasm-safe.
-tcl-syntax = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd" }
+tcl-syntax = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 base64 = "0.23"
 jiff = { version = "1", default-features = false, features = ["std"] }
 indexmap = "2"

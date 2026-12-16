@@ -220,9 +220,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bigip-archive"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "bigip-conf-tree",
+ "digest",
+ "flate2",
+ "md-5",
+ "ripemd",
+ "sha1",
+ "sha2",
+ "tar",
+ "tcl-core-types",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bigip-conf-tree"
 version = "0.1.0"
 dependencies = [
+ "bigip-object",
  "serde",
  "serde_json",
  "tcl-core-types",
@@ -230,6 +248,104 @@ dependencies = [
  "tcl-irules",
  "tcl-lexer",
  "tcl-registry",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bigip-control"
+version = "0.1.0"
+dependencies = [
+ "bigip-device",
+ "bigip-journal",
+ "bigip-model",
+ "bigip-orchestrator",
+ "bigip-profiler",
+]
+
+[[package]]
+name = "bigip-control-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bigip-control",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bigip-device"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bigip-archive",
+ "bigip-conf-tree",
+ "bigip-model",
+ "bigip-profiler",
+ "hex",
+ "httpdate",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "bigip-journal"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bigip-model",
+ "bigip-orchestrator",
+ "redb",
+ "ring",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "bigip-model"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bigip-object",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bigip-object"
+version = "0.1.0"
+
+[[package]]
+name = "bigip-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "bigip-conf-tree",
+ "bigip-model",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bigip-profiler"
+version = "0.1.0"
+dependencies = [
+ "bigip-model",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tcl-compiler",
  "thiserror 2.0.21",
 ]
 
@@ -844,6 +960,9 @@ name = "f5-cli"
 version = "2.2.7"
 dependencies = [
  "anyhow",
+ "bigip-archive",
+ "bigip-control",
+ "bigip-control-protocol",
  "clap",
  "clap_complete",
  "indexmap",
@@ -853,9 +972,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tcl-bigip",
- "tcl-bigip-io",
  "tcl-bigip-query",
- "tcl-bigip-rest",
  "tcl-cli-support",
  "tcl-core-types",
  "tcl-dialect",
@@ -2662,23 +2779,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tcl-bigip-io"
-version = "0.1.0"
-dependencies = [
- "aes",
- "digest",
- "flate2",
- "md-5",
- "ripemd",
- "sha1",
- "sha2",
- "tar",
- "tcl-bigip",
- "tcl-core-types",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "tcl-bigip-query"
 version = "2.2.7"
 dependencies = [
@@ -2703,33 +2803,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "tcl-bigip-rest"
-version = "0.1.0"
-dependencies = [
- "base64",
- "hex",
- "httpdate",
- "redb",
- "ring",
- "russh",
- "russh-sftp",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "tcl-bigip",
- "tcl-bigip-io",
- "tcl-compiler",
- "thiserror 2.0.21",
- "tokio",
- "ureq",
- "zeroize",
-]
-
-[[package]]
 name = "tcl-bytecode"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "postcard",
  "serde",
@@ -2742,7 +2818,7 @@ dependencies = [
 [[package]]
 name = "tcl-cache"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "getrandom 0.4.4",
  "hmac",
@@ -2760,7 +2836,7 @@ dependencies = [
 [[package]]
 name = "tcl-cli-support"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "anstream",
  "anstyle",
@@ -2781,7 +2857,7 @@ dependencies = [
 [[package]]
 name = "tcl-cmd-core"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "jiff",
  "libm",
@@ -2799,7 +2875,7 @@ dependencies = [
 [[package]]
 name = "tcl-compiler"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "bitflags",
  "num-bigint 0.5.1",
@@ -2825,22 +2901,22 @@ dependencies = [
 [[package]]
 name = "tcl-core-types"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 
 [[package]]
 name = "tcl-dialect"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 
 [[package]]
 name = "tcl-engine-api"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 
 [[package]]
 name = "tcl-engine-tclvm"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "tcl-compiler",
  "tcl-engine-api",
@@ -2862,7 +2938,7 @@ dependencies = [
 [[package]]
 name = "tcl-host-native"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "nix 0.32.0",
  "tcl-platform",
@@ -2871,7 +2947,7 @@ dependencies = [
 [[package]]
 name = "tcl-irule-test"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "tcl-bigip",
  "tcl-bytecode",
@@ -2888,7 +2964,7 @@ dependencies = [
 [[package]]
 name = "tcl-irules"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "serde",
  "serde_json",
@@ -2903,7 +2979,7 @@ dependencies = [
 [[package]]
 name = "tcl-lexer"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "tcl-core-types",
  "tcl-dialect",
@@ -2913,7 +2989,7 @@ dependencies = [
 [[package]]
 name = "tcl-lsp-core"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "postcard",
  "redb",
@@ -2941,7 +3017,7 @@ dependencies = [
 [[package]]
 name = "tcl-pkg"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "base64",
  "flate2",
@@ -2962,7 +3038,7 @@ dependencies = [
 [[package]]
 name = "tcl-pkg-model"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "regex",
  "serde_json",
@@ -2974,7 +3050,7 @@ dependencies = [
 [[package]]
 name = "tcl-platform"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "jiff",
 ]
@@ -2982,7 +3058,7 @@ dependencies = [
 [[package]]
 name = "tcl-regex"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "tcl-cmd-core",
  "tcl-core-types",
@@ -2991,7 +3067,7 @@ dependencies = [
 [[package]]
 name = "tcl-registry"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -3009,7 +3085,7 @@ dependencies = [
 [[package]]
 name = "tcl-runtime-api"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "serde",
  "tcl-core-types",
@@ -3019,7 +3095,7 @@ dependencies = [
 [[package]]
 name = "tcl-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "landlock",
  "libc",
@@ -3032,7 +3108,7 @@ dependencies = [
 [[package]]
 name = "tcl-spec-hooks"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "tcl-dialect",
  "tcl-engine-api",
@@ -3044,7 +3120,7 @@ dependencies = [
 [[package]]
 name = "tcl-spec-studio"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "serde_json",
  "tcl-compiler",
@@ -3059,7 +3135,7 @@ dependencies = [
 [[package]]
 name = "tcl-spectcl"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "postcard",
  "rustc-hash",
@@ -3082,7 +3158,7 @@ dependencies = [
 [[package]]
 name = "tcl-sslictcl"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "base64",
  "getrandom 0.2.17",
@@ -3103,7 +3179,7 @@ dependencies = [
 [[package]]
 name = "tcl-syntax"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "bitflags",
  "libm",
@@ -3117,12 +3193,12 @@ dependencies = [
 [[package]]
 name = "tcl-userdirs"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 
 [[package]]
 name = "tcl-vm"
 version = "0.1.0"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
  "jiff",
  "js-sys",
@@ -3367,7 +3443,7 @@ dependencies = [
 [[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
-source = "git+https://github.com/bitwisecook/tcl-lsp?rev=6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 
 [[package]]
 name = "unicode-width"

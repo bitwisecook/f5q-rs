@@ -53,18 +53,18 @@ pub struct PassphraseArgs {
 }
 
 impl PassphraseArgs {
-    /// Build [`tcl_bigip_io::PassphraseOptions`], wiring the secure TTY prompt
+    /// Build [`bigip_archive::PassphraseOptions`], wiring the secure TTY prompt
     /// (honouring `--passphrase-env` / `--no-passphrase-prompt`). The pure
     /// library calls back into `tcl-cli-support` only when an encrypted UCS
     /// actually needs a passphrase and none was supplied non-interactively.
     #[must_use]
-    pub fn to_options(&self) -> tcl_bigip_io::PassphraseOptions {
-        tcl_bigip_io::PassphraseOptions {
+    pub fn to_options(&self) -> bigip_archive::PassphraseOptions {
+        bigip_archive::PassphraseOptions {
             explicit: None,
             env_var: self
                 .passphrase_env
                 .clone()
-                .unwrap_or_else(|| tcl_bigip_io::DEFAULT_PASSPHRASE_ENV.to_owned()),
+                .unwrap_or_else(|| bigip_archive::DEFAULT_PASSPHRASE_ENV.to_owned()),
             allow_prompt: !self.no_passphrase_prompt,
             prompt: Some(tcl_cli_support::prompt::read_ucs_passphrase),
         }

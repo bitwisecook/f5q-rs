@@ -10,10 +10,10 @@
 
 use std::path::Path;
 
+use bigip_archive::ucs::{is_pgp_bytes, is_ucs_bytes, ucs_archive_to_scf};
+use bigip_archive::{read_path, resolve_passphrase};
 use tcl_bigip::convert::scf_to_as3;
 use tcl_bigip::parser::parse_bigip_conf;
-use tcl_bigip_io::ucs::{is_pgp_bytes, is_ucs_bytes, ucs_archive_to_scf};
-use tcl_bigip_io::{read_path, resolve_passphrase};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
 use crate::cli::PassphraseArgs;

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
 // SPDX-License-Identifier: MIT
 
-use tcl_bigip_rest::{managed::collect_ssh_configuration, ssh::SshConnection};
+use bigip_control::{managed::collect_ssh_configuration, ssh::SshConnection};
 
 use super::auth::{Credentials, xdg_config_dir};
 

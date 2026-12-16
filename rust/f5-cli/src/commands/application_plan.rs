@@ -10,7 +10,8 @@ use std::{
 };
 
 use anyhow::Context;
-use tcl_bigip_rest::{application::Release, bindings::application_preview};
+use bigip_control::application::Release;
+use bigip_control_protocol::application_preview;
 
 pub(crate) fn run(path: &Path) -> anyhow::Result<u8> {
     let file = File::open(path)

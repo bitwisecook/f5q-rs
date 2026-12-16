@@ -1680,16 +1680,16 @@ pub fn explain_flow_value(pcap: &Path, options: &ExplainFlowOptions<'_>) -> Resu
         .map_or_default(|p| p.to_string_lossy().into_owned());
     let tshark_filter = options.tshark_filter.unwrap_or("");
 
-    let opts = tcl_bigip_io::PassphraseOptions {
+    let opts = bigip_archive::PassphraseOptions {
         prompt: Some(tcl_cli_support::prompt::read_ucs_passphrase),
-        ..tcl_bigip_io::PassphraseOptions::default()
+        ..bigip_archive::PassphraseOptions::default()
     };
     let path_strs: Vec<String> = options
         .paths
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let configs: Vec<BigipConfig> = tcl_bigip_io::load_paths(&path_strs, &opts)
+    let configs: Vec<BigipConfig> = bigip_archive::load_paths(&path_strs, &opts)
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|loaded| loaded.config)
@@ -1742,7 +1742,7 @@ pub fn run_explain_flow(
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let configs: Vec<BigipConfig> = tcl_bigip_io::load_paths(&path_strs, &opts)
+    let configs: Vec<BigipConfig> = bigip_archive::load_paths(&path_strs, &opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?
         .into_iter()
         .map(|loaded| loaded.config)

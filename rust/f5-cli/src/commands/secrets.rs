@@ -16,9 +16,9 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use bigip_archive::read_path;
 use regex::Regex;
 use tcl_bigip::secrets::rewrite_secrets;
-use tcl_bigip_io::read_path;
 use tcl_cli_support::secret_input::{SecretRequest, resolve_secret};
 
 use crate::cli::{FormatArgs, MasterKeyArgs, PassphraseArgs};

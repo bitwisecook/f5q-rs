@@ -3,8 +3,8 @@
 
 //! CLI connection options for the shared iControl REST client.
 
-use tcl_bigip_rest::api::Error;
-use tcl_bigip_rest::managed::{BasicConnection, NativeAppliance};
+use bigip_control::api::Error;
+use bigip_control::managed::{BasicConnection, NativeAppliance};
 
 use super::auth::Credentials;
 

@@ -14,8 +14,8 @@
 
 use std::path::Path;
 
+use bigip_archive::read_path;
 use tcl_bigip::redact::{RedactionMap, apply_map};
-use tcl_bigip_io::read_path;
 
 use crate::cli::FormatArgs;
 

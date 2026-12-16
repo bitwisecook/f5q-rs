@@ -26,9 +26,9 @@
 
 use std::path::{Path, PathBuf};
 
+use bigip_archive::paths::read_path;
 use tcl_bigip::model::ModelObject;
 use tcl_bigip::parser::{BigipConfig, Placed, parse_bigip_conf};
-use tcl_bigip_io::paths::read_path;
 use tcl_cli_support::registry_for_dialect;
 use tcl_dialect::DialectProfile;
 use tcl_lsp_core::formatting::{FormatterConfig, IndentStyle, formatting_with};
@@ -170,7 +170,7 @@ fn load_irule_inputs(
         sources.push((origin, source_text.clone()));
     }
 
-    let opts = tcl_bigip_io::PassphraseOptions::default();
+    let opts = bigip_archive::PassphraseOptions::default();
     for path_str in paths {
         let suffix = if path_str == "-" {
             String::new()
@@ -1389,7 +1389,7 @@ fn run_extract(paths: &[String], output: &Path) -> Result<u8, u8> {
         return Err(2);
     }
 
-    let opts = tcl_bigip_io::PassphraseOptions::default();
+    let opts = bigip_archive::PassphraseOptions::default();
     let mut all_rules: Vec<Vec<(String, String)>> = Vec::new();
     for p in paths {
         let (_origin, text) = match read_path(p, false, &opts) {

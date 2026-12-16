@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::auth::Credentials;
 use super::rest;
 
-pub use tcl_bigip_rest::objects::{object_kind_names, object_to_scf_stanza};
+pub use bigip_control::objects::{object_kind_names, object_to_scf_stanza};
 
 /// The PUT/POST endpoint a `--dry-run` would target, plus the human verb label.
 pub struct DryRunPlan {

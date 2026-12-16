@@ -11,12 +11,12 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use serde::Serialize;
-use serde_json::json;
-use tcl_bigip_rest::{
+use bigip_control::{
     managed::NativeAppliance,
     profile::{RecordOrder, ReplayScope, TimingSample, attribute, disassemble, replay},
 };
+use serde::Serialize;
+use serde_json::json;
 
 use super::remote::{
     auth::{ResolveOptions, resolve_credentials},

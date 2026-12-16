@@ -15,10 +15,10 @@
 
 use std::path::{Path, PathBuf};
 
+use bigip_archive::read_path;
 use tcl_bigip::redact::{
     DEFAULT_TARGET_CIDRS_V4, DEFAULT_TARGET_CIDRS_V6, RedactOptions, RedactionMap, redact_secrets,
 };
-use tcl_bigip_io::read_path;
 
 use crate::cli::FormatArgs;
 
