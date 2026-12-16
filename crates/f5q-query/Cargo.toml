@@ -30,6 +30,7 @@ tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-in
 # the forensic file builtins. Pure `&str` logic, wasm-safe.
 tcl-syntax = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 base64 = "0.23"
+csv = "1.4"
 jiff = { version = "1", default-features = false, features = ["std"] }
 indexmap = "2"
 ipnet = "2"
