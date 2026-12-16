@@ -40,7 +40,8 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use bigip_archive::{read_path, read_ucs_member, resolve_passphrase};
+use bigip_archive::read_ucs_member;
+use bigip_conf::input::{read_path, resolve_passphrase};
 use f5q_query::value::Value;
 use f5q_query::{QueryError, QueryOptions, QueryResult, output, run_query};
 
@@ -459,7 +460,7 @@ fn parse_input_args(args: &InputArgs) -> Result<ParsedInputArgs, String> {
 fn load_side_inputs(
     parsed: &ParsedInputArgs,
     path_for_uri: &[(String, String)],
-    opts: &bigip_archive::PassphraseOptions,
+    opts: &bigip_conf::input::PassphraseOptions,
 ) -> Result<Vec<f5q_query::SideInput>, (String, u8)> {
     let mut side_inputs: Vec<f5q_query::SideInput> = Vec::new();
     let mut side_names: std::collections::HashMap<String, String> =
@@ -535,7 +536,7 @@ fn load_one_side_input(
     flag: &str,
     spec: f5q_query::InputSpec,
     path_for_uri: &[(String, String)],
-    opts: &bigip_archive::PassphraseOptions,
+    opts: &bigip_conf::input::PassphraseOptions,
     side_inputs: &mut Vec<f5q_query::SideInput>,
     side_names: &mut std::collections::HashMap<String, String>,
     side_uris: &mut std::collections::HashSet<String>,
@@ -1089,7 +1090,7 @@ mod ucs_cert_tests {
         );
         let pass = crate::cli::PassphraseArgs::default().to_options();
         let (uri, src) =
-            bigip_archive::read_path(fixture, false, &pass).expect("UCS reads as an SCF");
+            bigip_conf::input::read_path(fixture, false, &pass).expect("UCS reads as an SCF");
         let opts = f5q_query::QueryOptions {
             ucs_cert_reader: Some(make_ucs_cert_reader()),
             ..f5q_query::QueryOptions::default()

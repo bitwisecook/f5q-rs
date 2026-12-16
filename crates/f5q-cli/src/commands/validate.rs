@@ -39,13 +39,13 @@ pub fn run_validate(
         .collect();
     // Load inputs via the UCS-aware loader with the default passphrase
     // provider; on I/O error, print `error: {e}` and return 2.
-    let opts = bigip_archive::PassphraseOptions {
+    let opts = bigip_conf::input::PassphraseOptions {
         explicit: None,
-        env_var: bigip_archive::DEFAULT_PASSPHRASE_ENV.to_owned(),
+        env_var: bigip_conf::input::DEFAULT_PASSPHRASE_ENV.to_owned(),
         allow_prompt: true,
         prompt: Some(tcl_cli_support::prompt::read_ucs_passphrase),
     };
-    let loaded = match bigip_archive::load_paths(&paths, &opts) {
+    let loaded = match bigip_conf::input::load_paths(&paths, &opts) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("error: {e}");
@@ -83,7 +83,7 @@ pub fn run_validate(
     }
 }
 
-fn label_extracted_findings(loaded: &[bigip_archive::LoadedConfig], findings: &mut [Finding]) {
+fn label_extracted_findings(loaded: &[bigip_conf::input::LoadedConfig], findings: &mut [Finding]) {
     use std::fmt::Write as _;
 
     let archives: std::collections::HashSet<_> = loaded

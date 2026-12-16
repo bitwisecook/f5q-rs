@@ -24,7 +24,8 @@ pub fn run_stats(
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let loaded = bigip_archive::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let loaded =
+        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let sources: Vec<(String, String)> = loaded
         .iter()

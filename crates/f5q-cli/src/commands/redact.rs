@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bigip_archive::read_path;
+use bigip_conf::input::read_path;
 use bigip_conf::redact::{
     DEFAULT_TARGET_CIDRS_V4, DEFAULT_TARGET_CIDRS_V6, RedactOptions, RedactionMap, redact_secrets,
 };

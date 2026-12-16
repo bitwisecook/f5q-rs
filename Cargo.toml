@@ -27,7 +27,7 @@ missing_panics_doc = "allow"
 
 [workspace.dependencies]
 bigip-conf = { path = "../bigip-conf-rs/crates/bigip-conf" }
-bigip-archive = { path = "../bigip-conf-tree-rs/crates/bigip-archive" }
+bigip-archive = { path = "../bigip-archive-rs/crates/bigip-archive" }
 bigip-f5mku = { path = "../bigip-conf-rs/crates/bigip-f5mku" }
 bigip-control = { path = "../bigip-control-rs/crates/bigip-control" }
 bigip-control-protocol = { path = "../bigip-control-rs/bindings/protocol" }

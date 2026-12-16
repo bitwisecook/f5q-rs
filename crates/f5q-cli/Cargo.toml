@@ -23,7 +23,7 @@ clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
 clap_complete = { version = "4", optional = true }
 anyhow = { version = "1", optional = true }
 tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
-bigip-conf = { workspace = true }
+bigip-conf = { workspace = true, features = ["archive-input"] }
 bigip-archive = { workspace = true }
 bigip-control = { workspace = true, features = ["ssh"], optional = true }
 bigip-control-protocol = { workspace = true, optional = true }

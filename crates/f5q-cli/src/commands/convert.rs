@@ -11,8 +11,8 @@
 use std::path::Path;
 
 use bigip_archive::ucs::{is_pgp_bytes, is_ucs_bytes, ucs_archive_to_scf};
-use bigip_archive::{read_path, resolve_passphrase};
 use bigip_conf::convert::scf_to_as3;
+use bigip_conf::input::{read_path, resolve_passphrase};
 use bigip_conf::parser::parse_bigip_conf;
 use tcl_cli_support::{OutputTarget, write_text_output};
 

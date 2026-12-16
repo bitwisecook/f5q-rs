@@ -24,7 +24,7 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use bigip_archive::read_path;
+use bigip_conf::input::read_path;
 use f5q_query::{QueryOptions, run_query};
 
 use tcl_cli_support::difflib;

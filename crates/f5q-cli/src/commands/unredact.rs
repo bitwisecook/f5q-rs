@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use bigip_archive::read_path;
+use bigip_conf::input::read_path;
 use bigip_conf::redact::{RedactionMap, apply_map};
 
 use crate::cli::FormatArgs;

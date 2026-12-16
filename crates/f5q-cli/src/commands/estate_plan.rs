@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::{Context, anyhow, bail};
 
-use bigip_archive::PassphraseOptions;
+use bigip_conf::input::PassphraseOptions;
 use bigip_control::{
     archive::{ArchiveDriver, Format},
     estate::{Manifest, Plan},

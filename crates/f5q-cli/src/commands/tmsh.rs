@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use bigip_archive::read_path;
+use bigip_conf::input::read_path;
 use bigip_conf::parser::parse_bigip_conf;
 use bigip_conf::tmsh_emit::emit_tmsh;
 use tcl_cli_support::OutputTarget;

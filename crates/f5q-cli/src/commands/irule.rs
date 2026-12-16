@@ -26,7 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bigip_archive::paths::read_path;
+use bigip_conf::input::read_path;
 use bigip_conf::model::ModelObject;
 use bigip_conf::parser::{BigipConfig, Placed, parse_bigip_conf};
 use tcl_cli_support::registry_for_dialect;
@@ -170,7 +170,7 @@ fn load_irule_inputs(
         sources.push((origin, source_text.clone()));
     }
 
-    let opts = bigip_archive::PassphraseOptions::default();
+    let opts = bigip_conf::input::PassphraseOptions::default();
     for path_str in paths {
         let suffix = if path_str == "-" {
             String::new()
@@ -1401,7 +1401,7 @@ fn run_extract(paths: &[String], output: &Path) -> Result<u8, u8> {
         return Err(2);
     }
 
-    let opts = bigip_archive::PassphraseOptions::default();
+    let opts = bigip_conf::input::PassphraseOptions::default();
     let mut all_rules: Vec<Vec<(String, String)>> = Vec::new();
     for p in paths {
         let (_origin, text) = match read_path(p, false, &opts) {

@@ -479,7 +479,7 @@ pub fn run_explain(
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let configs: Vec<BigipConfig> = bigip_archive::load_paths(&paths, &opts)
+    let configs: Vec<BigipConfig> = bigip_conf::input::load_paths(&paths, &opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?
         .into_iter()
         .map(|loaded| loaded.config)
