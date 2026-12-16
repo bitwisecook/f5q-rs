@@ -237,6 +237,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "bigip-conf"
+version = "0.1.0"
+dependencies = [
+ "bigip-conf-tree",
+ "fluent-uri",
+ "indexmap",
+ "ipnet",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tcl-core-types",
+ "tcl-dialect",
+ "tcl-irules",
+ "tcl-lexer",
+ "tcl-registry",
+ "tcl-sslictcl",
+ "tcl-syntax",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bigip-conf-tree"
 version = "0.1.0"
 dependencies = [
@@ -291,6 +313,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "bigip-f5mku"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64",
+ "getrandom 0.4.4",
 ]
 
 [[package]]
@@ -956,32 +987,56 @@ dependencies = [
 ]
 
 [[package]]
-name = "f5-cli"
+name = "f5q-cli"
 version = "2.2.7"
 dependencies = [
  "anyhow",
  "bigip-archive",
+ "bigip-conf",
  "bigip-control",
  "bigip-control-protocol",
+ "bigip-f5mku",
  "clap",
  "clap_complete",
+ "f5q-query",
  "indexmap",
  "jiff",
  "regex",
  "rpassword",
  "serde",
  "serde_json",
- "tcl-bigip",
- "tcl-bigip-query",
  "tcl-cli-support",
  "tcl-core-types",
  "tcl-dialect",
- "tcl-f5mku",
  "tcl-irule-test",
  "tcl-irules",
  "tcl-lexer",
  "tcl-lsp-core",
  "tcl-registry",
+]
+
+[[package]]
+name = "f5q-query"
+version = "2.2.7"
+dependencies = [
+ "base64",
+ "bigip-conf",
+ "dns-lookup",
+ "indexmap",
+ "ipnet",
+ "jiff",
+ "libm",
+ "regex",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tcl-core-types",
+ "tcl-lexer",
+ "tcl-registry",
+ "tcl-syntax",
+ "temp-env",
+ "x509-parser",
 ]
 
 [[package]]
@@ -2759,8 +2814,8 @@ dependencies = [
 [[package]]
 name = "tcl-bigip"
 version = "0.1.0"
+source = "git+https://github.com/bitwisecook/tcl-lsp?tag=bigip-integration-v1#6bf8b9079231beea1c0cc0eca2de1bcfe1e994dd"
 dependencies = [
- "bigip-conf-tree",
  "fluent-uri",
  "indexmap",
  "ipnet",
@@ -2776,30 +2831,6 @@ dependencies = [
  "tcl-sslictcl",
  "tcl-syntax",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "tcl-bigip-query"
-version = "2.2.7"
-dependencies = [
- "base64",
- "dns-lookup",
- "indexmap",
- "ipnet",
- "jiff",
- "libm",
- "regex",
- "rustls",
- "rustls-native-certs",
- "serde_json",
- "sha2",
- "tcl-bigip",
- "tcl-core-types",
- "tcl-lexer",
- "tcl-registry",
- "tcl-syntax",
- "temp-env",
- "x509-parser",
 ]
 
 [[package]]
@@ -2924,15 +2955,6 @@ dependencies = [
  "tcl-runtime-api",
  "tcl-syntax",
  "tcl-vm",
-]
-
-[[package]]
-name = "tcl-f5mku"
-version = "0.1.0"
-dependencies = [
- "aes",
- "base64",
- "getrandom 0.4.4",
 ]
 
 [[package]]

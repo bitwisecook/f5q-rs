@@ -159,7 +159,7 @@ collection — wrap it: `[.ltm.virtual[].name] | sort`.
 
 The full alphabetical catalogue lives in
 [`docs/references/f5_query/builtins.md`](builtins.md), hand-written
-prose over the registry in `rust/tcl-bigip-query/src/builtins/`;
+prose over the registry in `crates/f5q-query/src/builtins/`;
 `cargo xtask f5-query-builtins-doc --check` gates the set of names.
 `f5 query --help-builtins` emits a metadata-only summary from the
 same registry (name / category / arity / flags, not the prose).

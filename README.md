@@ -30,7 +30,7 @@ two `.rev` files in sibling directories.
 
 ```sh
 bash scripts/dev/sync-bigip-dependencies.sh
-cargo build --locked --release -p f5-cli
+cargo build --locked --release -p f5q-cli
 cargo test --locked --workspace --all-features
 ```
 
@@ -38,8 +38,8 @@ cargo test --locked --workspace --all-features
 
 | Package | Purpose | Dependencies |
 | --- | --- | --- |
-| `tcl-bigip-query` | Parse and evaluate F5Q. Disable default features for editor or WASM hosts. Enable `x509` for offline certificate inspection. | [bigip-conf-rs](https://github.com/bitwisecook/bigip-conf-rs) for configuration and [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) for Tcl semantics. |
-| `f5-cli` | The `f5-query` executable. Disable default features to embed the offline flow explanation API. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for managed appliance operations, config libraries for files and archives, and Tcl libraries for iRules analysis. |
+| `f5q-query` | Parse and evaluate F5Q. Disable default features for editor or WASM hosts. Enable `x509` for offline certificate inspection. | [bigip-conf-rs](https://github.com/bitwisecook/bigip-conf-rs) for configuration and [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) for Tcl semantics. |
+| `f5q-cli` | The `f5-query` executable. Disable default features to embed the offline flow explanation API. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for managed appliance operations, config libraries for files and archives, and Tcl libraries for iRules analysis. |
 
 [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) embeds the query engine
 for editor queries and the offline flow explanation API in its MCP server.

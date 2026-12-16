@@ -1,0 +1,84 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! The `tmsh` (`scf2tmsh`) verb — emit a tmsh script that recreates an SCF.
+//!
+//! Reads the input (`-` for stdin / UCS), validates `--include` kinds, parses
+//! the config, and renders it via [`bigip_conf::tmsh_emit::emit_tmsh`].
+//! `--modify` swaps `create` for `modify`. The `tmsh: emitted N command(s)`
+//! summary goes to stderr.
+
+use std::path::Path;
+
+use bigip_archive::read_path;
+use bigip_conf::parser::parse_bigip_conf;
+use bigip_conf::tmsh_emit::emit_tmsh;
+use tcl_cli_support::OutputTarget;
+
+/// The kinds accepted by `--include`.
+const VALID_KINDS: [&str; 10] = [
+    "generic-foundation",
+    "node",
+    "monitor",
+    "data-group",
+    "profile",
+    "snatpool",
+    "persistence",
+    "pool",
+    "rule",
+    "virtual",
+];
+
+/// `f5 tmsh <path>` — render an SCF as a tmsh create/modify script.
+pub fn run_tmsh(
+    path: &Path,
+    output: Option<&Path>,
+    modify: bool,
+    include: &[String],
+) -> anyhow::Result<u8> {
+    let path_str = path.to_string_lossy();
+    let opts = crate::cli::PassphraseArgs::default().to_options();
+    let (_uri, source) = match read_path(&path_str, false, &opts) {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return Ok(2);
+        }
+    };
+
+    let include: Vec<&str> = if include.is_empty() {
+        VALID_KINDS.to_vec()
+    } else {
+        for kind in include {
+            if !VALID_KINDS.contains(&kind.as_str()) {
+                eprintln!(
+                    "error: unknown kind '{kind}' (expected one of {})",
+                    VALID_KINDS.join(", ")
+                );
+                return Ok(2);
+            }
+        }
+        include.iter().map(String::as_str).collect()
+    };
+
+    let cfg = parse_bigip_conf(&source, "Common");
+    let script = emit_tmsh(&cfg, &source, &include, modify);
+
+    let target = OutputTarget::from_arg(output);
+    match &target {
+        // Write verbatim, with no trailing-newline coercion; `script.text`
+        // already ends in `\n` when non-empty.
+        OutputTarget::File(p) => std::fs::write(p, &script.text)
+            .map_err(|e| anyhow::anyhow!("failed to write {}: {e}", p.display()))?,
+        OutputTarget::Stdout => {
+            use std::io::Write;
+            std::io::stdout()
+                .lock()
+                .write_all(script.text.as_bytes())
+                .map_err(|e| anyhow::anyhow!("failed to write stdout: {e}"))?;
+        }
+    }
+
+    eprintln!("tmsh: emitted {} command(s)", script.command_count);
+    Ok(0)
+}

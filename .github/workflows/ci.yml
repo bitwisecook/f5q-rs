@@ -31,9 +31,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -A clippy::assert_is_empty
       - run: cargo test --locked --workspace --all-features
-      - run: cargo test --locked -p tcl-bigip-query --no-default-features --features x509 --test x509_only
-      - run: cargo clippy --locked -p f5-cli --no-default-features --lib -- -D warnings
+      - run: cargo test --locked -p f5q-query --no-default-features --features x509 --test x509_only
+      - run: cargo clippy --locked -p f5q-cli --no-default-features --lib -- -D warnings
       - run: rustup target add wasm32-unknown-unknown
-      - run: cargo check --locked -p tcl-bigip-query --no-default-features --features x509 --target wasm32-unknown-unknown
+      - run: cargo check --locked -p f5q-query --no-default-features --features x509 --target wasm32-unknown-unknown
         env:
           CC_wasm32_unknown_unknown: clang

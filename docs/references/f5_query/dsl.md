@@ -20,7 +20,7 @@ quick-start lives in
 ## Module map
 
 ```
-rust/tcl-bigip-query/src/
+crates/f5q-query/src/
   lib.rs              # crate root — re-exports the public API
   errors.rs           # QueryError hierarchy (lex / parse / eval / edit / builtin)
   value.rs            # runtime value model: ObjectRef, PathRef, Stream, scalars
@@ -48,7 +48,7 @@ rust/tcl-bigip-query/src/
   architecture.rs     # multi-device architecture / tier detection
   inputs.rs           # side-input formats: the --input KIND registry plus the
                       # --input-json / -jsonl / -csv / -f5log shorthands
-rust/f5-cli/src/{cli.rs, lib.rs, commands/query.rs}
+crates/f5q-cli/src/{cli.rs, lib.rs, commands/query.rs}
                       # clap definition, help-action dispatch, and the verb
 ```
 
@@ -158,7 +158,7 @@ each VS, update its destination".
 
 ## Value model
 
-The runtime value is the [`Value`](../../../rust/tcl-bigip-query/src/value.rs)
+The runtime value is the [`Value`](../../../crates/f5q-query/src/value.rs)
 enum: the plain scalar/container variants (`Str`, `Int`, `Float`, `Bool`,
 `Null`, `List`, `Object`) plus three wrapper variants that carry extra
 information:
@@ -373,7 +373,7 @@ projected.
 
 `ltm.*`, `net.*`, `sys.*`, `cm.*`, `gtm.*`, `apm.*`, and `security.*`
 are projected and navigable — the `KINDS` table in
-[`projection.rs`](../../../rust/tcl-bigip-query/src/projection.rs)
+[`projection.rs`](../../../crates/f5q-query/src/projection.rs)
 pairs every covered TMSH kind with the label its module container
 exposes it under, and the tree above lists them all. That table is
 the contract: a kind absent from it is not navigable, so `gtm`
@@ -399,7 +399,7 @@ rather than by subscript.
 The per-kind field construction lives in `project_fields()` and its
 per-kind helpers (`project_virtual`, `project_pool`, …) in the same
 file; those functions are the single source of truth for which field
-names are valid and how they map to the typed `tcl-bigip` model.
+names are valid and how they map to the typed `bigip-conf` model.
 
 ## Addressing
 
@@ -439,7 +439,7 @@ From highest to lowest:
 ### Identity-field writes
 
 Assigning to `.name` or `."full-path"` auto-routes through
-[`rewrite::rename_object`](../../../rust/tcl-bigip-query/src/rewrite.rs),
+[`rewrite::rename_object`](../../../crates/f5q-query/src/rewrite.rs),
 which rewrites the object's header and every reference to it
 (configuration properties, iRule body command arguments, pool-member
 addresses).  A line of the form
@@ -489,7 +489,7 @@ between unified diff, stdout, and in-place write based on flags.
 Builtin functions are registered by calling `plain(...)` / `ctx(...)`
 / `ctx_broadcast(...)` / `special(...)` inside a module's
 `registrations()` function — see
-[`builtins/mod.rs`](../../../rust/tcl-bigip-query/src/builtins/mod.rs)
+[`builtins/mod.rs`](../../../crates/f5q-query/src/builtins/mod.rs)
 (`registrations()` collects every submodule's list, plus
 `special::registrations()` and, when the `probes` feature is enabled,
 `probes::registrations()`). Each registration captures the name,
@@ -501,7 +501,7 @@ lives only in [`builtins.md`](builtins.md).
 
 The same registry feeds:
 
-- runtime dispatch via [`builtins::lookup`](../../../rust/tcl-bigip-query/src/builtins/mod.rs);
+- runtime dispatch via [`builtins::lookup`](../../../crates/f5q-query/src/builtins/mod.rs);
 - the `--help-builtins [NAME]` / `--help-manual` catalogue
   (`format_catalogue`), which prints name / category / arity / flags
   only — see [`builtins.md`](builtins.md) or run
@@ -536,7 +536,7 @@ gates names only — the prose is a human's job.
   `sort`, `any`, `all`, `select` (special form), `map` (special form)
 - **value** — `length`, `kind`, `path`, `defined`, `type`, `str`
 - **graph** — `refs`, `referenced_by`, `references_to` (backed by
-  `tcl_bigip::graph`, the same edge model `f5 grep` walks)
+  `bigip_conf::graph`, the same edge model `f5 grep` walks)
 - **math** — the C `libm` surface (`floor` … `atan2`, `fma`, `jn`)
 - **time** — `now`, `strftime` / `strptime`, `todate` / `fromdate`,
   `dateadd` / `datesub`
@@ -603,7 +603,7 @@ builtins cover them:
 
 All address builtins share a single tokeniser
 (`split_destination` in
-[`builtins/net.rs`](../../../rust/tcl-bigip-query/src/builtins/net.rs))
+[`builtins/net.rs`](../../../crates/f5q-query/src/builtins/net.rs))
 that returns `(partition, address, route_domain, port)`.  Adding new
 partition or RD-aware operations means dispatching that tuple and
 re-joining via `rebuild_destination` — no ad-hoc string slicing.
@@ -617,7 +617,7 @@ re-joining via `rebuild_destination` — no ad-hoc string slicing.
   list of object references extracted by
   `tcl_irules::extract_irules_object_references` (via
   `rule_refs_value` in
-  [`projection.rs`](../../../rust/tcl-bigip-query/src/projection.rs)).
+  [`projection.rs`](../../../crates/f5q-query/src/projection.rs)).
   These are the same edges `f5 grep` walks, so the two verbs always
   agree on what an iRule "uses".
 
@@ -636,7 +636,7 @@ every token, which the iRule parser does not export.
 - `scf` — every value rendered as an SCF stanza (with header).  When
   no stanza slot is available, scalars route through the same
   `scalar_str` formatter (in
-  [`output.rs`](../../../rust/tcl-bigip-query/src/output.rs)) the
+  [`output.rs`](../../../crates/f5q-query/src/output.rs)) the
   `raw` mode uses (one canonical scalar formatter — bools render as
   `true` / `false`, `Null` as `null`, `PathRef` as its full-path);
   object / list / stream values that aren't scalars are refused with

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["rust/tcl-bigip-query", "rust/f5-cli"]
+members = ["crates/*"]
 
 [workspace.package]
 publish = false
@@ -26,12 +26,8 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 
 [workspace.dependencies]
-tcl-bigip = { path = "../bigip-conf-rs/rust/tcl-bigip" }
+bigip-conf = { path = "../bigip-conf-rs/crates/bigip-conf" }
 bigip-archive = { path = "../bigip-conf-tree-rs/crates/bigip-archive" }
-tcl-f5mku = { path = "../bigip-conf-rs/rust/tcl-f5mku" }
+bigip-f5mku = { path = "../bigip-conf-rs/crates/bigip-f5mku" }
 bigip-control = { path = "../bigip-control-rs/crates/bigip-control" }
 bigip-control-protocol = { path = "../bigip-control-rs/bindings/protocol" }
-
-[patch."https://github.com/bitwisecook/tcl-lsp"]
-tcl-bigip = { path = "../bigip-conf-rs/rust/tcl-bigip" }
-tcl-f5mku = { path = "../bigip-conf-rs/rust/tcl-f5mku" }

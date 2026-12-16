@@ -2,7 +2,7 @@
 
 The query engine carries three registries: output **renderers**, DSL
 **builtin** functions, and side-input **format** parsers. Each is a static,
-compile-time catalogue in `rust/tcl-bigip-query`, so a lookup is
+compile-time catalogue in `crates/f5q-query`, so a lookup is
 allocation-free and the whole set is enumerable for `--help-*` without
 running anything.
 
@@ -230,5 +230,5 @@ In every case, add a regression test in the crate's own tests, because the
 
 - [`f5-query-engine-internals.md`](f5-query-engine-internals.md) — the
   engine these registries plug into.
-- [`f5-cli-architecture.md`](f5-cli-architecture.md) — verb registry and
+- [`f5q-cli-architecture.md`](f5q-cli-architecture.md) — verb registry and
   command dispatch.

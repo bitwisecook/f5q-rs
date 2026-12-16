@@ -12,7 +12,7 @@ is grep-able against the codebase.
 ## Module layout
 
 ```
-rust/tcl-bigip-query/src/
+crates/f5q-query/src/
 ├── lib.rs                # Public re-exports: run_query, parse_query, evaluate, the value model
 ├── lexer.rs              # Tokeniser — single pass, one-char lookahead
 ├── parser.rs             # Recursive-descent parser → ast::Expr nodes
@@ -915,8 +915,8 @@ anything TLS-shaped through `tls_handshake` or the `url_*` family so the
 
 ### A new projection field on an existing kind
 
-1. Add the field to the model type in `rust/tcl-bigip/src/model/`.
-2. Populate it in `rust/tcl-bigip/src/parser/`.
+1. Add the field to the model type in `rust/bigip-conf/src/model/`.
+2. Populate it in `rust/bigip-conf/src/parser/`.
 3. Add the projection arm in `project_fields` in `projection.rs`.
 4. Add a regression test that projects the new field.
 
@@ -937,5 +937,5 @@ better modelled as a pluggable diagram or timeline belongs in
 - [`bigip-registry-architecture.md`](bigip-registry-architecture.md)
   — registry contract for value specs, source ranges,
   references.
-- [`f5-cli-architecture.md`](f5-cli-architecture.md) — verb
+- [`f5q-cli-architecture.md`](f5q-cli-architecture.md) — verb
   registry, command dispatch, output format plumbing.

@@ -1,0 +1,71 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! Verb handlers for the `f5-query` CLI.
+//!
+//! The handlers here need only file I/O plus the `bigip-conf` parser.
+
+#[cfg(feature = "cli")]
+pub mod application_plan;
+#[cfg(feature = "cli")]
+pub mod cleanup;
+#[cfg(feature = "cli")]
+pub mod convert;
+#[cfg(feature = "cli")]
+pub mod diff;
+#[cfg(feature = "cli")]
+pub mod emit;
+#[cfg(feature = "cli")]
+pub mod enrich_pcapng;
+#[cfg(feature = "cli")]
+pub mod enrich_wireshark;
+#[cfg(feature = "cli")]
+pub mod estate_plan;
+pub mod explain;
+pub mod explain_flow;
+#[cfg(feature = "cli")]
+pub mod extract;
+#[cfg(feature = "cli")]
+pub mod fetch;
+#[cfg(feature = "cli")]
+pub mod graph;
+#[cfg(feature = "cli")]
+pub mod grep;
+#[cfg(feature = "cli")]
+pub mod irule;
+#[cfg(feature = "cli")]
+pub mod merge;
+#[cfg(feature = "cli")]
+pub mod pcap_remap;
+#[cfg(feature = "cli")]
+pub mod profile;
+#[cfg(feature = "cli")]
+pub mod pull;
+#[cfg(feature = "cli")]
+pub mod push;
+#[cfg(feature = "cli")]
+pub mod query;
+#[cfg(feature = "cli")]
+pub mod redact;
+#[cfg(feature = "cli")]
+pub mod registry_dump;
+#[cfg(feature = "cli")]
+pub mod remote;
+#[cfg(feature = "cli")]
+pub mod rename;
+#[cfg(feature = "cli")]
+pub mod scf;
+#[cfg(feature = "cli")]
+pub mod secrets;
+#[cfg(feature = "cli")]
+pub mod split;
+#[cfg(feature = "cli")]
+pub mod stats;
+#[cfg(feature = "cli")]
+pub mod tmsh;
+#[cfg(feature = "cli")]
+pub mod tmsh_read;
+#[cfg(feature = "cli")]
+pub mod unredact;
+#[cfg(feature = "cli")]
+pub mod validate;

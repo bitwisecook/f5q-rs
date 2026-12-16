@@ -26,7 +26,7 @@ dispatch, projection layer, parser AST shape) see
   catalogue of every builtin function with signature, examples,
   return type, and category.  `cargo xtask f5-query-builtins-doc
   --check` (in `make xtask-check`) gates the *set* of names against
-  the registry in `rust/tcl-bigip-query/src/builtins/`; the prose
+  the registry in `crates/f5q-query/src/builtins/`; the prose
   itself is a human's job.  `f5 query --help-builtins [NAME]` prints
   the registry's own metadata (name / category / arity / flags)
   rather than this file's prose.

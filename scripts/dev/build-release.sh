@@ -24,7 +24,7 @@ case "$target" in
 esac
 
 rustup target add "$target"
-cargo build --locked --release -p f5-cli --target "$target"
+cargo build --locked --release -p f5q-cli --target "$target"
 
 case "$target" in
     *-windows-msvc) extension=.exe ;;

@@ -1,7 +1,7 @@
 # `f5 query` — examples cookbook
 
 A walkthrough of the `f5 query` DSL on the SCF fixtures in
-[`samples/for_f5_query/`](../samples/for_f5_query/).  Every example is
+[`fixtures/for_f5_query/`](../fixtures/for_f5_query/).  Every example is
 the exact command and the output it produces against those files; run
 them from that directory.  JSON blocks are re-wrapped for width.
 
@@ -681,7 +681,7 @@ $ f5 query --name ltm=ltm.conf --name gtm=gtm.conf --merge --raw '
 ```
 
 ```
-# === file:///…/samples/for_f5_query/ltm.conf ===
+# === file:///…/fixtures/for_f5_query/ltm.conf ===
 api.example.com    api_app_pool        api_vs   /Common/api_pool   10.0.2.20    8443
 api.example.com    api_app_pool        api_vs   /Common/api_pool   10.0.2.21    8443
 www.example.com    example_app_pool    web_vs   /Common/web_pool   10.0.1.10    80

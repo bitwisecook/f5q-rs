@@ -4,9 +4,9 @@
 > **Type:** Reference
 
 **This page is hand-maintained.** The registry of record is the Rust
-crate [`rust/tcl-bigip-query/`](../../../rust/tcl-bigip-query/):
+crate [`crates/f5q-query/`](../../../crates/f5q-query/):
 plain and stream builtins are registered across
-[`src/builtins/mod.rs`](../../../rust/tcl-bigip-query/src/builtins/mod.rs)
+[`src/builtins/mod.rs`](../../../crates/f5q-query/src/builtins/mod.rs)
 and its submodules, special-form builtins (`select`, `map`, the `paths` /
 `getpath` family, …) in `src/special.rs`, and the network-probe builtins
 in `src/probes.rs`. When a builtin's signature, arity, or behaviour
@@ -7309,4 +7309,4 @@ with_entries(select(.value | type == "string"))    # keep only string fields
 ---
 
 *Hand-maintained against the registry in
-`rust/tcl-bigip-query/src/builtins/` (see the file header).*
+`crates/f5q-query/src/builtins/` (see the file header).*
