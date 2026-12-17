@@ -36,7 +36,8 @@ case "$target" in
     riscv64gc-unknown-linux-gnu) bash scripts/verify-glibc-baseline.sh 2.35 "$binary" ;;
     *-unknown-linux-gnu) bash scripts/verify-glibc-baseline.sh 2.28 "$binary" ;;
 esac
-reported=$("${runner[@]}" "$binary" --version)
+# macOS bash 3.2 treats an empty "${runner[@]}" as unset under `set -u`.
+reported=$(${runner[@]+"${runner[@]}"} "$binary" --version)
 if [[ -n "${F5Q_RELEASE_TAG:-}" && "$reported" != "f5-query ${F5Q_RELEASE_TAG#v}" ]]; then
     printf 'Release tag %s does not match the binary version %s\n' "$F5Q_RELEASE_TAG" "$reported" >&2
     exit 1
