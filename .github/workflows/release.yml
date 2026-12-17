@@ -81,13 +81,30 @@ jobs:
           pattern: f5-query-*
           path: dist
           merge-multiple: true
+      - name: Check out the installer
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" f5q-rs
+          git -C f5q-rs fetch --no-tags origin "$GITHUB_REF"
+          git -C f5q-rs checkout --detach "$GITHUB_SHA"
+      - name: Stamp the installer
+        run: |
+          # A published installer installs the release it was downloaded from.
+          sed \
+            -e "s/@@INSTALLER_VERSION_TAG@@/${GITHUB_REF_NAME}/" \
+            -e "s/@@INSTALLER_VERSION_SHA@@/(${GITHUB_SHA:0:12})/" \
+            f5q-rs/scripts/install/install.sh > dist/install.sh
+          if grep -q '@@INSTALLER_VERSION_' dist/install.sh; then
+            echo "The installer placeholder was not stamped" >&2
+            exit 1
+          fi
+          chmod 0755 dist/install.sh
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v2.6.5'
       - name: Generate and sign the checksum manifest
         working-directory: dist
         run: |
-          sha256sum f5-query-* > SHA256SUMS
+          sha256sum f5-query-* install.sh > SHA256SUMS
           cosign sign-blob --yes --bundle SHA256SUMS.cosign.bundle SHA256SUMS
       - name: Publish f5q assets
         env:
@@ -97,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" f5-query-* SHA256SUMS SHA256SUMS.cosign.bundle
+            gh release upload "$GITHUB_REF_NAME" f5-query-* install.sh SHA256SUMS SHA256SUMS.cosign.bundle
           else
-            gh release create "$GITHUB_REF_NAME" f5-query-* SHA256SUMS SHA256SUMS.cosign.bundle --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" f5-query-* install.sh SHA256SUMS SHA256SUMS.cosign.bundle --verify-tag --generate-notes
           fi

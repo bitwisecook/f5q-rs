@@ -9,13 +9,28 @@ BIG-IP through the managed appliance adapter.
 - [Builtins](docs/references/f5_query/builtins.md)
 - [Download for Linux, macOS or Windows](https://github.com/bitwisecook/f5q-rs/releases)
 
-Download the asset for your target triple and verify it against the
-release's `SHA256SUMS` and its keyless Cosign bundle. The signing identity
-is `https://github.com/bitwisecook/f5q-rs/.github/workflows/release.yml@refs/tags/<tag>`
+## Install
+
+On macOS or Linux, the installer downloads the release for your platform,
+verifies it against the release's `SHA256SUMS` (and its Cosign bundle when
+`cosign` is installed), and installs it as `f5`:
+
+```sh
+curl -fsSL https://github.com/bitwisecook/f5q-rs/releases/latest/download/install.sh | sh
+```
+
+It asks where to install, offers the optional tools some verbs use (`ssh`,
+`sshpass`, `tshark`) and shell completion, and updates an existing `f5` in
+place. Run `sh install.sh --help` on a downloaded copy for the environment
+overrides, such as `F5Q_PREFIX`, `F5Q_VERSION` and `F5Q_ASSUME_YES=1`.
+
+To install by hand, download the asset for your target triple and verify it
+against the release's `SHA256SUMS` and its keyless Cosign bundle. The
+signing identity is
+`https://github.com/bitwisecook/f5q-rs/.github/workflows/release.yml@refs/tags/<tag>`
 and the OIDC issuer is `https://token.actions.githubusercontent.com`.
-Install it on your PATH as `f5-query` (or
-`f5-query.exe` on Windows). You can also install it as `f5` for the short
-invocations used in the manual.
+Install it on your PATH as `f5-query` (or `f5-query.exe` on Windows). You can
+also install it as `f5` for the short invocations used in the manual.
 
 ```sh
 f5-query query '.ltm.pool | keys' bigip.conf

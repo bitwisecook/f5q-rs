@@ -37,3 +37,19 @@ jobs:
       - run: cargo check --locked -p f5q-query --no-default-features --features x509 --target wasm32-unknown-unknown
         env:
           CC_wasm32_unknown_unknown: clang
+
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the SHA-256 repository
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" f5q-rs
+          git -C f5q-rs fetch --no-tags origin "$GITHUB_REF"
+          git -C f5q-rs checkout --detach "$GITHUB_SHA"
+      - name: Lint and test the installer
+        working-directory: f5q-rs
+        run: |
+          shellcheck -s sh scripts/install/install.sh
+          shellcheck -x -P scripts/install scripts/install/test_installer.sh scripts/dev/build-release.sh
+          bash scripts/install/test_installer.sh
+          dash -n scripts/install/install.sh
