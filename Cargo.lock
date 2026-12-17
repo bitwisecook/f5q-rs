@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "f5q-cli"
-version = "2.2.7"
+version = "2.2.8"
 dependencies = [
  "anyhow",
  "bigip-archive",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "f5q-query"
-version = "2.2.7"
+version = "2.2.8"
 dependencies = [
  "base64",
  "bigip-conf",
