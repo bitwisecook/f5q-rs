@@ -233,3 +233,20 @@ fn diff_scalar_modify() {
         "diff-mod.text.golden",
     );
 }
+
+#[test]
+fn completion_registers_the_installed_name() {
+    let dir = std::env::temp_dir().join(format!("f5q-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let installed = dir.join(format!("f5{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_f5-query"), &installed).expect("copy binary");
+    let output = Command::new(&installed)
+        .args(["completion", "bash"])
+        .output()
+        .expect("failed to spawn the installed binary");
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(output.status.success());
+    let script = String::from_utf8_lossy(&output.stdout);
+    assert!(script.contains("complete -F _f5 "), "{script}");
+    assert!(!script.contains("_f5-query"), "{script}");
+}

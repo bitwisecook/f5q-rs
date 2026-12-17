@@ -473,9 +473,65 @@ fn dispatch(command: &Command) -> anyhow::Result<u8> {
         Command::Completion { shell } => {
             use clap::CommandFactory;
             let mut cmd = Cli::command();
-            clap_complete::generate(*shell, &mut cmd, "f5-query", &mut std::io::stdout());
+            let argv0 = std::env::args_os().next();
+            let name = completion_command_name(argv0.as_deref());
+            clap_complete::generate(*shell, &mut cmd, name, &mut std::io::stdout());
             Ok(0)
         }
+    }
+}
+
+/// The command name completions register for: the name this binary was run
+/// as, so an install named `f5` completes `f5` rather than `f5-query`.
+#[cfg(feature = "cli")]
+fn completion_command_name(argv0: Option<&std::ffi::OsStr>) -> String {
+    let file_name = argv0
+        .map(std::path::Path::new)
+        .and_then(std::path::Path::file_name)
+        .and_then(std::ffi::OsStr::to_str);
+    let name = file_name.map(|name| name.strip_suffix(".exe").unwrap_or(name));
+    match name {
+        Some(name)
+            if !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) =>
+        {
+            name.to_owned()
+        }
+        _ => "f5-query".to_owned(),
+    }
+}
+
+#[cfg(all(test, feature = "cli"))]
+mod completion_name_tests {
+    use super::completion_command_name;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn follows_the_installed_name() {
+        assert_eq!(
+            completion_command_name(Some(OsStr::new("/usr/local/bin/f5"))),
+            "f5"
+        );
+        assert_eq!(
+            completion_command_name(Some(OsStr::new("C:/tools/f5-query.exe"))),
+            "f5-query"
+        );
+        assert_eq!(
+            completion_command_name(Some(OsStr::new("f5-query"))),
+            "f5-query"
+        );
+    }
+
+    #[test]
+    fn falls_back_to_the_canonical_name() {
+        assert_eq!(completion_command_name(None), "f5-query");
+        assert_eq!(completion_command_name(Some(OsStr::new(""))), "f5-query");
+        assert_eq!(
+            completion_command_name(Some(OsStr::new("/tmp/bad name"))),
+            "f5-query"
+        );
     }
 }
 
