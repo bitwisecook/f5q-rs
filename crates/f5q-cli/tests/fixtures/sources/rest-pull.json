@@ -1,0 +1,567 @@
+{
+  "text": [
+    "# monitor-http /Common/checkout_http",
+    "# {\"kind\":\"tm:ltm:monitor:http:httpstate\",\"name\":\"checkout_http\",\"partition\":\"Common\",\"fullPath\":\"/Common/checkout_http\",\"generation\":11,\"selfLink\":\"https://localhost/mgmt/tm/ltm/monitor/http/~Common~checkout_http?ver=21.1.0\",\"defaultsFrom\":\"/Common/http\",\"interval\":5}",
+    "# monitor-http /Common/http",
+    "# {\"kind\":\"tm:ltm:monitor:http:httpstate\",\"name\":\"http\",\"partition\":\"Common\",\"fullPath\":\"/Common/http\",\"generation\":1,\"selfLink\":\"https://localhost/mgmt/tm/ltm/monitor/http/~Common~http?ver=21.1.0\",\"interval\":5}",
+    "ltm node /Common/web1 {",
+    "    address 10.3.29.10",
+    "}",
+    "ltm node /Common/web2 {",
+    "    address 10.3.29.11",
+    "}",
+    "ltm node /Shop/v6 {",
+    "    address 2001:db8::11%5",
+    "}",
+    "ltm pool /Shop/blue {",
+    "    monitor min 1 of { /Common/checkout_http /Common/tcp }",
+    "    load-balancing-mode least-connections-member",
+    "}",
+    "ltm pool /Shop/green {",
+    "    monitor /Common/checkout_http and /Common/tcp",
+    "    load-balancing-mode round-robin",
+    "}",
+    "ltm pool /Shop/images {",
+    "    load-balancing-mode round-robin",
+    "}",
+    "ltm rule /Shop/route {",
+    "when HTTP_REQUEST {",
+    "    if { [HTTP::path] starts_with \"/new\" } {",
+    "        pool green",
+    "    }",
+    "}",
+    "}",
+    "ltm virtual /Shop/checkout {",
+    "    destination /Shop/10.2.0.10%5:443",
+    "    pool /Shop/blue",
+    "    rules {",
+    "        /Shop/route",
+    "    }",
+    "}",
+    "ltm virtual /Shop/checkout_v6 {",
+    "    destination /Shop/2001:db8::20%5.443",
+    "    pool /Shop/gone",
+    "}",
+    "ltm virtual /Shop/idle {",
+    "    destination /Shop/10.2.0.11%5:80",
+    "}"
+  ],
+  "queries": [
+    {
+      "query": ".ltm.virtual[]",
+      "output": [
+        {
+          "kind": "ltm virtual",
+          "full-path": "/Shop/checkout",
+          "fields": {
+            "name": "checkout",
+            "full-path": "/Shop/checkout",
+            "destination": "/Shop/10.2.0.10%5:443",
+            "pool": "/Shop/blue",
+            "rules": [
+              "/Shop/route"
+            ],
+            "profiles": [],
+            "persist": [],
+            "policies": [],
+            "snatpool": "",
+            "source-address-translation": "",
+            "description": "",
+            "mask": "",
+            "source": "",
+            "ip-protocol": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "rate-limit-mode": "",
+            "rate-limit-dst-mask": "",
+            "rate-limit-src-mask": "",
+            "auto-lasthop": "",
+            "translate-address": "",
+            "translate-port": "",
+            "state": "",
+            "address-status": "",
+            "auto-discovery": "",
+            "cmp-enabled": "",
+            "eviction-protected": "",
+            "dhcp-relay": false,
+            "internal": false,
+            "ip-forward": false,
+            "l2-forward": false,
+            "reject": false,
+            "nat64": "",
+            "gtm-score": "",
+            "mirror": "",
+            "service-down-immediate-action": "",
+            "source-port": "",
+            "serverssl-use-sni": "",
+            "rate-class": "",
+            "per-flow-request-access-policy": "",
+            "transparent-nexthop": "",
+            "vlans": [],
+            "vlans-disabled": false,
+            "vlans-enabled": false,
+            "fallback-persistence": "",
+            "last-hop-pool": "",
+            "fw-enforced-policy": "",
+            "fw-staged-policy": "",
+            "flow-eviction-policy": "",
+            "service-policy": "",
+            "auth": [],
+            "traffic-classes": [],
+            "clone-pools": []
+          }
+        },
+        {
+          "kind": "ltm virtual",
+          "full-path": "/Shop/checkout_v6",
+          "fields": {
+            "name": "checkout_v6",
+            "full-path": "/Shop/checkout_v6",
+            "destination": "/Shop/2001:db8::20%5.443",
+            "pool": "/Shop/gone",
+            "rules": [],
+            "profiles": [],
+            "persist": [],
+            "policies": [],
+            "snatpool": "",
+            "source-address-translation": "",
+            "description": "",
+            "mask": "",
+            "source": "",
+            "ip-protocol": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "rate-limit-mode": "",
+            "rate-limit-dst-mask": "",
+            "rate-limit-src-mask": "",
+            "auto-lasthop": "",
+            "translate-address": "",
+            "translate-port": "",
+            "state": "",
+            "address-status": "",
+            "auto-discovery": "",
+            "cmp-enabled": "",
+            "eviction-protected": "",
+            "dhcp-relay": false,
+            "internal": false,
+            "ip-forward": false,
+            "l2-forward": false,
+            "reject": false,
+            "nat64": "",
+            "gtm-score": "",
+            "mirror": "",
+            "service-down-immediate-action": "",
+            "source-port": "",
+            "serverssl-use-sni": "",
+            "rate-class": "",
+            "per-flow-request-access-policy": "",
+            "transparent-nexthop": "",
+            "vlans": [],
+            "vlans-disabled": false,
+            "vlans-enabled": false,
+            "fallback-persistence": "",
+            "last-hop-pool": "",
+            "fw-enforced-policy": "",
+            "fw-staged-policy": "",
+            "flow-eviction-policy": "",
+            "service-policy": "",
+            "auth": [],
+            "traffic-classes": [],
+            "clone-pools": []
+          }
+        },
+        {
+          "kind": "ltm virtual",
+          "full-path": "/Shop/idle",
+          "fields": {
+            "name": "idle",
+            "full-path": "/Shop/idle",
+            "destination": "/Shop/10.2.0.11%5:80",
+            "pool": "",
+            "rules": [],
+            "profiles": [],
+            "persist": [],
+            "policies": [],
+            "snatpool": "",
+            "source-address-translation": "",
+            "description": "",
+            "mask": "",
+            "source": "",
+            "ip-protocol": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "rate-limit-mode": "",
+            "rate-limit-dst-mask": "",
+            "rate-limit-src-mask": "",
+            "auto-lasthop": "",
+            "translate-address": "",
+            "translate-port": "",
+            "state": "",
+            "address-status": "",
+            "auto-discovery": "",
+            "cmp-enabled": "",
+            "eviction-protected": "",
+            "dhcp-relay": false,
+            "internal": false,
+            "ip-forward": false,
+            "l2-forward": false,
+            "reject": false,
+            "nat64": "",
+            "gtm-score": "",
+            "mirror": "",
+            "service-down-immediate-action": "",
+            "source-port": "",
+            "serverssl-use-sni": "",
+            "rate-class": "",
+            "per-flow-request-access-policy": "",
+            "transparent-nexthop": "",
+            "vlans": [],
+            "vlans-disabled": false,
+            "vlans-enabled": false,
+            "fallback-persistence": "",
+            "last-hop-pool": "",
+            "fw-enforced-policy": "",
+            "fw-staged-policy": "",
+            "flow-eviction-policy": "",
+            "service-policy": "",
+            "auth": [],
+            "traffic-classes": [],
+            "clone-pools": []
+          }
+        }
+      ]
+    },
+    {
+      "query": ".ltm.pool[]",
+      "output": [
+        {
+          "kind": "ltm pool",
+          "full-path": "/Shop/blue",
+          "fields": {
+            "name": "blue",
+            "full-path": "/Shop/blue",
+            "module": "ltm",
+            "monitor": "min 1 of { /Common/checkout_http /Common/tcp }",
+            "load-balancing-mode": "least-connections-member",
+            "members": [],
+            "description": "",
+            "min-active-members": "",
+            "min-up-members": "",
+            "service-down-action": "",
+            "slow-ramp-time": "",
+            "allow-snat": "",
+            "allow-nat": "",
+            "reselect-tries": "",
+            "queue-depth-limit": "",
+            "queue-time-limit": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "down-interval": "",
+            "interval": "",
+            "min-up-members-action": "",
+            "min-up-members-checking": "",
+            "ip-tos-to-client": "",
+            "ip-tos-to-server": "",
+            "link-qos-to-client": "",
+            "link-qos-to-server": "",
+            "gateway-failsafe-device": "",
+            "ignore-persisted-weight": "",
+            "inherit-profile": "",
+            "queue-on-connection-limit": "",
+            "address-family": "",
+            "autopopulate": "",
+            "profiles": []
+          }
+        },
+        {
+          "kind": "ltm pool",
+          "full-path": "/Shop/green",
+          "fields": {
+            "name": "green",
+            "full-path": "/Shop/green",
+            "module": "ltm",
+            "monitor": "/Common/checkout_http and /Common/tcp",
+            "load-balancing-mode": "round-robin",
+            "members": [],
+            "description": "",
+            "min-active-members": "",
+            "min-up-members": "",
+            "service-down-action": "",
+            "slow-ramp-time": "",
+            "allow-snat": "",
+            "allow-nat": "",
+            "reselect-tries": "",
+            "queue-depth-limit": "",
+            "queue-time-limit": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "down-interval": "",
+            "interval": "",
+            "min-up-members-action": "",
+            "min-up-members-checking": "",
+            "ip-tos-to-client": "",
+            "ip-tos-to-server": "",
+            "link-qos-to-client": "",
+            "link-qos-to-server": "",
+            "gateway-failsafe-device": "",
+            "ignore-persisted-weight": "",
+            "inherit-profile": "",
+            "queue-on-connection-limit": "",
+            "address-family": "",
+            "autopopulate": "",
+            "profiles": []
+          }
+        },
+        {
+          "kind": "ltm pool",
+          "full-path": "/Shop/images",
+          "fields": {
+            "name": "images",
+            "full-path": "/Shop/images",
+            "module": "ltm",
+            "monitor": "",
+            "load-balancing-mode": "round-robin",
+            "members": [],
+            "description": "",
+            "min-active-members": "",
+            "min-up-members": "",
+            "service-down-action": "",
+            "slow-ramp-time": "",
+            "allow-snat": "",
+            "allow-nat": "",
+            "reselect-tries": "",
+            "queue-depth-limit": "",
+            "queue-time-limit": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "down-interval": "",
+            "interval": "",
+            "min-up-members-action": "",
+            "min-up-members-checking": "",
+            "ip-tos-to-client": "",
+            "ip-tos-to-server": "",
+            "link-qos-to-client": "",
+            "link-qos-to-server": "",
+            "gateway-failsafe-device": "",
+            "ignore-persisted-weight": "",
+            "inherit-profile": "",
+            "queue-on-connection-limit": "",
+            "address-family": "",
+            "autopopulate": "",
+            "profiles": []
+          }
+        }
+      ]
+    },
+    {
+      "query": ".ltm.node[]",
+      "output": [
+        {
+          "kind": "ltm node",
+          "full-path": "/Common/web1",
+          "fields": {
+            "name": "web1",
+            "full-path": "/Common/web1",
+            "address": "10.3.29.10",
+            "description": "",
+            "monitor": "",
+            "state": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "fqdn": ""
+          }
+        },
+        {
+          "kind": "ltm node",
+          "full-path": "/Common/web2",
+          "fields": {
+            "name": "web2",
+            "full-path": "/Common/web2",
+            "address": "10.3.29.11",
+            "description": "",
+            "monitor": "",
+            "state": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "fqdn": ""
+          }
+        },
+        {
+          "kind": "ltm node",
+          "full-path": "/Shop/v6",
+          "fields": {
+            "name": "v6",
+            "full-path": "/Shop/v6",
+            "address": "2001:db8::11%5",
+            "description": "",
+            "monitor": "",
+            "state": "",
+            "connection-limit": "",
+            "rate-limit": "",
+            "ratio": "",
+            "fqdn": ""
+          }
+        }
+      ]
+    },
+    {
+      "query": ".ltm.rule[]",
+      "output": [
+        {
+          "kind": "ltm rule",
+          "full-path": "/Shop/route",
+          "fields": {
+            "name": "route",
+            "full-path": "/Shop/route",
+            "body": "when HTTP_REQUEST {\n    if { [HTTP::path] starts_with \"/new\" } {\n        pool green\n    }\n}",
+            "description": "",
+            "refs": {
+              "kind": "ltm rule-refs",
+              "full-path": "/Shop/route",
+              "fields": {
+                "pools": [
+                  "/Shop/green"
+                ],
+                "persists": [],
+                "data-groups": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "query": ".ltm.monitor[]",
+      "output": []
+    },
+    {
+      "query": ".ltm.policy[]",
+      "output": []
+    },
+    {
+      "query": ".net.vlan[]",
+      "output": []
+    },
+    {
+      "query": ".ltm.virtual[] | [.name, .pool.name]",
+      "output": [
+        [
+          "checkout",
+          "blue"
+        ],
+        [
+          "checkout_v6",
+          null
+        ],
+        [
+          "idle"
+        ]
+      ]
+    },
+    {
+      "query": ".ltm.virtual[].pool.members[].address",
+      "output": []
+    },
+    {
+      "query": ".ltm.virtual[] | [.name, refs(.)]",
+      "output": [
+        [
+          "checkout",
+          [
+            "/Shop/blue",
+            "/Shop/route"
+          ]
+        ],
+        [
+          "checkout_v6",
+          []
+        ],
+        [
+          "idle",
+          []
+        ]
+      ]
+    },
+    {
+      "query": ".ltm.pool[] | [.name, referenced_by(.)]",
+      "output": [
+        [
+          "blue",
+          [
+            "/Shop/checkout"
+          ]
+        ],
+        [
+          "green",
+          [
+            "/Shop/route"
+          ]
+        ],
+        [
+          "images",
+          []
+        ]
+      ]
+    },
+    {
+      "query": ".ltm.rule[].refs.pools[].name",
+      "output": [
+        "green"
+      ]
+    },
+    {
+      "query": "references_to(\"/Common/checkout_http\")",
+      "output": [
+        []
+      ]
+    },
+    {
+      "query": "check_partition_visibility()",
+      "output": [
+        []
+      ]
+    },
+    {
+      "query": ".ltm.pool[\"/Shop/images\"].monitor",
+      "output": [
+        ""
+      ]
+    },
+    {
+      "query": ".ltm.pool[\"/Shop/images\"].members",
+      "output": [
+        []
+      ]
+    },
+    {
+      "query": ".ltm.pool[\"/Shop/none\"]",
+      "exit": 2,
+      "error": "error: ltm pool: no entry '/Shop/none'"
+    },
+    {
+      "query": ".ltm.pool[].nonsense",
+      "exit": 2,
+      "error": "error: ltm pool: no field 'nonsense'"
+    },
+    {
+      "query": ".ltm.nonsense",
+      "exit": 2,
+      "error": "error: ltm: no entry 'nonsense'"
+    },
+    {
+      "query": ".asm",
+      "output": [
+        "container(asm)"
+      ]
+    },
+    {
+      "query": ".ltm.pool[] | select(.\"load-balancing-mode\" == \"\") | .name",
+      "output": []
+    }
+  ]
+}

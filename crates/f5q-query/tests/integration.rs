@@ -20,6 +20,8 @@
 mod edit_plan;
 #[path = "integration/eval.rs"]
 mod eval;
+#[path = "integration/field_inventory.rs"]
+mod field_inventory;
 #[path = "integration/files.rs"]
 mod files;
 #[path = "integration/front_end.rs"]

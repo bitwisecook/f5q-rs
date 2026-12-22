@@ -1,0 +1,193 @@
+[
+  {
+    "kind": "virtual",
+    "path": "/Shop/checkout",
+    "fields": [
+      "destination",
+      "pool",
+      "rule_paths"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:9958aec163b02e4328d921689e461f4dc91c3975e9cab51c754c88bef2dadcbe",
+      "owner": null,
+      "value": {
+        "destination": "/Shop/10.2.0.10%5:443",
+        "pool": "/Shop/blue",
+        "rule_paths": [
+          "/Shop/route"
+        ]
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "virtual",
+    "path": "/Shop/checkout_v6",
+    "fields": [
+      "destination",
+      "pool"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:65a3433c679e49ecc059c2cf499613085f8152463f76269e66ec6d50bd54929d",
+      "owner": null,
+      "value": {
+        "destination": "/Shop/[2001:db8::20%5]:443",
+        "pool": "/Shop/gone"
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "virtual",
+    "path": "/Shop/idle",
+    "fields": [
+      "destination",
+      "pool"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:a941c6963582b5d952d40fa865c6434ab030a71a0712332a45999554a39bccba",
+      "owner": null,
+      "value": {
+        "destination": "/Shop/10.2.0.11%5:80",
+        "pool": null
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "virtual",
+    "path": "/Shop/idle",
+    "fields": [
+      "rule_paths"
+    ],
+    "observed": {
+      "state": "unknown"
+    }
+  },
+  {
+    "kind": "rule",
+    "path": "/Shop/route",
+    "fields": [
+      "source"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:e506eee32a9b474f4990cb27f3104f9291e3899b9cadb186cb1dd60028e8af50",
+      "owner": null,
+      "value": {
+        "source": "when HTTP_REQUEST {\n    if { [HTTP::path] starts_with \"/new\" } {\n        pool green\n    }\n}"
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/blue",
+    "fields": [
+      "monitor_policy"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:ff3426ad78549952effb96b8eec4450ef62dedb9dd9e6eef2f3803aabb09476c",
+      "owner": null,
+      "value": {
+        "monitor_policy": {
+          "mode": "at_least",
+          "minimum": 1,
+          "monitors": [
+            "/Common/checkout_http",
+            "/Common/tcp"
+          ]
+        }
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/blue",
+    "fields": [
+      "member_endpoints"
+    ],
+    "observed": {
+      "state": "present",
+      "revision": "tmsh:ff3426ad78549952effb96b8eec4450ef62dedb9dd9e6eef2f3803aabb09476c",
+      "owner": null,
+      "value": {
+        "member_endpoints": [
+          {
+            "name": "/Common/web1:8443",
+            "endpoint": "/Common/10.3.29.10:8443"
+          },
+          {
+            "name": "/Common/web2:8443",
+            "endpoint": "/Common/10.3.29.11:8443"
+          },
+          {
+            "name": "/Shop/2001:db8::99%5.8443",
+            "endpoint": "/Shop/[2001:db8::99%5]:8443"
+          }
+        ]
+      },
+      "restorable": false
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/blue",
+    "fields": [
+      "members"
+    ],
+    "observed": {
+      "state": "unknown"
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/images",
+    "fields": [
+      "monitor_policy"
+    ],
+    "observed": {
+      "state": "unknown"
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/images",
+    "fields": [
+      "member_endpoints"
+    ],
+    "observed": {
+      "state": "unknown"
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/blue",
+    "fields": [
+      "description"
+    ],
+    "observed": {
+      "state": "unknown"
+    }
+  },
+  {
+    "kind": "pool",
+    "path": "/Shop/none",
+    "fields": [
+      "monitor_policy"
+    ],
+    "ssh": {
+      "exit": 2,
+      "error": "error: remote command `tmsh list ltm pool /Shop/none` exited 1: 01020036:3: The requested object (/Shop/none) was not found."
+    },
+    "rest": {
+      "exit": 2,
+      "error": "error: invalid iControl REST response: tmsh list failed: 01020036:3: The requested object (/Shop/none) was not found."
+    }
+  }
+]

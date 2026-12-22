@@ -1,0 +1,3648 @@
+{
+  "absent": {
+    "ltm.virtual": {
+      "kind": "ltm virtual",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "destination": "",
+        "pool": "",
+        "rules": [],
+        "profiles": [],
+        "persist": [],
+        "policies": [],
+        "snatpool": "",
+        "source-address-translation": "",
+        "description": "",
+        "mask": "",
+        "source": "",
+        "ip-protocol": "",
+        "connection-limit": "",
+        "rate-limit": "",
+        "rate-limit-mode": "",
+        "rate-limit-dst-mask": "",
+        "rate-limit-src-mask": "",
+        "auto-lasthop": "",
+        "translate-address": "",
+        "translate-port": "",
+        "state": "",
+        "address-status": "",
+        "auto-discovery": "",
+        "cmp-enabled": "",
+        "eviction-protected": "",
+        "dhcp-relay": false,
+        "internal": false,
+        "ip-forward": false,
+        "l2-forward": false,
+        "reject": false,
+        "nat64": "",
+        "gtm-score": "",
+        "mirror": "",
+        "service-down-immediate-action": "",
+        "source-port": "",
+        "serverssl-use-sni": "",
+        "rate-class": "",
+        "per-flow-request-access-policy": "",
+        "transparent-nexthop": "",
+        "vlans": [],
+        "vlans-disabled": false,
+        "vlans-enabled": false,
+        "fallback-persistence": "",
+        "last-hop-pool": "",
+        "fw-enforced-policy": "",
+        "fw-staged-policy": "",
+        "flow-eviction-policy": "",
+        "service-policy": "",
+        "auth": [],
+        "traffic-classes": [],
+        "clone-pools": []
+      }
+    },
+    "ltm.virtual-address": {
+      "kind": "ltm virtual-address",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "address": "",
+        "mask": "",
+        "arp": "",
+        "icmp-echo": "",
+        "auto-delete": "",
+        "connection-limit": "",
+        "traffic-group": "",
+        "inherited-traffic-group": "",
+        "route-advertisement": "",
+        "server-scope": "",
+        "spanning": "",
+        "unit": "",
+        "description": "",
+        "state": "",
+        "floating": "",
+        "traffic-group-restored": ""
+      }
+    },
+    "ltm.pool": {
+      "kind": "ltm pool",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "module": "ltm",
+        "monitor": "",
+        "load-balancing-mode": "",
+        "members": [],
+        "description": "",
+        "min-active-members": "",
+        "min-up-members": "",
+        "service-down-action": "",
+        "slow-ramp-time": "",
+        "allow-snat": "",
+        "allow-nat": "",
+        "reselect-tries": "",
+        "queue-depth-limit": "",
+        "queue-time-limit": "",
+        "connection-limit": "",
+        "rate-limit": "",
+        "ratio": "",
+        "down-interval": "",
+        "interval": "",
+        "min-up-members-action": "",
+        "min-up-members-checking": "",
+        "ip-tos-to-client": "",
+        "ip-tos-to-server": "",
+        "link-qos-to-client": "",
+        "link-qos-to-server": "",
+        "gateway-failsafe-device": "",
+        "ignore-persisted-weight": "",
+        "inherit-profile": "",
+        "queue-on-connection-limit": "",
+        "address-family": "",
+        "autopopulate": "",
+        "profiles": []
+      }
+    },
+    "ltm.node": {
+      "kind": "ltm node",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "address": "",
+        "description": "",
+        "monitor": "",
+        "state": "",
+        "connection-limit": "",
+        "rate-limit": "",
+        "ratio": "",
+        "fqdn": ""
+      }
+    },
+    "ltm.rule": {
+      "kind": "ltm rule",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "body": "",
+        "description": "",
+        "refs": {
+          "kind": "ltm rule-refs",
+          "full-path": "/Common/absent",
+          "fields": {
+            "pools": [],
+            "persists": [],
+            "data-groups": []
+          }
+        }
+      }
+    },
+    "ltm.profile": {
+      "kind": "ltm profile",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "ProfileType.TCP",
+        "defaults-from": "",
+        "description": "",
+        "idle-timeout": "",
+        "insert-xforwarded-for": "",
+        "request-chunking": "",
+        "response-chunking": "",
+        "lws-max-columns": "",
+        "lws-separator": "",
+        "server-agent-name": "",
+        "via-request": "",
+        "via-response": "",
+        "ciphers": "",
+        "cipher-group": "",
+        "cert": "",
+        "key": "",
+        "chain": "",
+        "ca-file": "",
+        "crl-file": "",
+        "cert-extension-includes": "",
+        "options": "",
+        "peer-cert-mode": "",
+        "sni-default": "",
+        "sni-require": "",
+        "server-name": "",
+        "renegotiation": "",
+        "secure-renegotiation": "",
+        "proxy-ca-cert": "",
+        "proxy-ca-key": "",
+        "keep-alive-interval": "",
+        "ip-tos-to-client": "",
+        "ip-tos-to-server": "",
+        "link-qos-to-client": "",
+        "link-qos-to-server": "",
+        "nagle": "",
+        "reset-on-timeout": "",
+        "send-buffer-size": "",
+        "receive-window-size": "",
+        "proxy-buffer-low": "",
+        "proxy-buffer-high": "",
+        "pva-acceleration": "",
+        "pva-dynamic-client-packets": "",
+        "pva-dynamic-server-packets": "",
+        "loose-close": "",
+        "loose-initialization": "",
+        "datagram-load-balancing": "",
+        "allow-no-payload": "",
+        "source-mask": "",
+        "idle-timeout-override": "",
+        "max-age": "",
+        "max-reuse": "",
+        "max-size": "",
+        "source": "",
+        "target": "",
+        "pool": "",
+        "collected-stats-internal-logging": "",
+        "collected-stats-external-logging": "",
+        "publisher": "",
+        "maximum-bytes": "",
+        "maximum-entries": "",
+        "maximum-non-json-bytes": "",
+        "max-buffered-msg-bytes": "",
+        "max-field-name-size": ""
+      }
+    },
+    "ltm.monitor": {
+      "kind": "ltm monitor",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "tcp",
+        "description": "",
+        "interval": "",
+        "timeout": "",
+        "destination": "",
+        "send": "",
+        "recv": "",
+        "recv-disable": "",
+        "username": "",
+        "password": "",
+        "base": "",
+        "filter": "",
+        "count": "",
+        "database": "",
+        "args": "",
+        "run": "",
+        "adaptive": "",
+        "adaptive-divergence-type": "",
+        "adaptive-divergence-value": "",
+        "adaptive-limit": "",
+        "adaptive-sampling-timespan": "",
+        "transparent": "",
+        "reverse": "",
+        "manual-resume": "",
+        "ignore-down-response": "",
+        "ip-dscp": "",
+        "up-interval": "",
+        "time-until-up": "",
+        "cipherlist": "",
+        "cert": "",
+        "key": "",
+        "compatibility": "",
+        "community": "",
+        "version": "",
+        "agent-type": "",
+        "cpu-coefficient": "",
+        "cpu-threshold": "",
+        "disk-coefficient": "",
+        "disk-threshold": "",
+        "memory-coefficient": "",
+        "memory-threshold": "",
+        "headers": "",
+        "request": "",
+        "response": "",
+        "mode": "",
+        "alias-address": "",
+        "alias-service-port": "",
+        "defaults-from": ""
+      }
+    },
+    "ltm.persistence": {
+      "kind": "ltm persistence",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "cookie",
+        "defaults-from": "",
+        "description": "",
+        "timeout": "",
+        "match-across-pools": "",
+        "match-across-services": "",
+        "match-across-virtuals": "",
+        "mirror": "",
+        "override-connection-limit": "",
+        "always-send": "",
+        "cookie-name": "",
+        "cookie-encryption": "",
+        "cookie-encryption-passphrase": "",
+        "httponly": "",
+        "secure": "",
+        "expiration": "",
+        "method": "",
+        "hash-length": "",
+        "hash-offset": "",
+        "mcp-encryption-passphrase": ""
+      }
+    },
+    "ltm.snatpool": {
+      "kind": "ltm snatpool",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "members": [],
+        "description": ""
+      }
+    },
+    "ltm.policy": {
+      "kind": "ltm policy",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "strategy": "first-match",
+        "controls": [],
+        "requires": [],
+        "rules": [],
+        "description": "",
+        "status": "",
+        "last-modified": ""
+      }
+    },
+    "ltm.data-group": {
+      "kind": "ltm data-group",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "",
+        "kind": "DataGroupType.INTERNAL",
+        "records": [],
+        "description": ""
+      }
+    },
+    "ltm.snat-translation": {
+      "kind": "ltm snat-translation",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "address": "",
+        "description": "",
+        "traffic-group": "",
+        "inherited-traffic-group": "",
+        "connection-limit": "",
+        "ip-idle-timeout": "",
+        "tcp-idle-timeout": "",
+        "udp-idle-timeout": "",
+        "state": ""
+      }
+    },
+    "net.route": {
+      "kind": "net route",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "network": "",
+        "is-default-route": false,
+        "gw": "",
+        "pool": "",
+        "interface": "",
+        "blackhole": false,
+        "mtu": "",
+        "description": ""
+      }
+    },
+    "net.vlan": {
+      "kind": "net vlan",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "tag": 0,
+        "interfaces": [],
+        "description": "",
+        "mtu": "",
+        "cmp-hash": "",
+        "failsafe": "",
+        "failsafe-action": "",
+        "failsafe-timeout": "",
+        "fwd-mode": "",
+        "hardware-syncookie": "",
+        "learning": "",
+        "tag-mode": "",
+        "virtual-wire": "",
+        "auto-lasthop": "",
+        "source-check": "",
+        "source-checking": "",
+        "syn-flood-rate-limit": "",
+        "syncache-threshold": "",
+        "service-policy": ""
+      }
+    },
+    "net.self": {
+      "kind": "net self",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "address": "",
+        "vlan": "",
+        "traffic-group": "",
+        "allow-service": [],
+        "description": "",
+        "floating": "",
+        "unit": "",
+        "service-policy": "",
+        "fw-enforced-policy": "",
+        "fw-staged-policy": "",
+        "inherited-traffic-group": "",
+        "address-source": ""
+      }
+    },
+    "net.route-domain": {
+      "kind": "net route-domain",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "id": 0,
+        "vlans": [],
+        "description": "",
+        "parent": "",
+        "strict": "",
+        "fw-enforced-policy": "",
+        "fw-staged-policy": "",
+        "bwc-policy": "",
+        "connection-limit": "",
+        "flow-eviction-policy": "",
+        "routing-protocol": [],
+        "security-nat-policy": "",
+        "service-policy": ""
+      }
+    },
+    "net.port-list": {
+      "kind": "net port-list",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "ports": [],
+        "description": ""
+      }
+    },
+    "net.interface": {
+      "kind": "net interface",
+      "full-path": "1.1",
+      "fields": {
+        "name": "1.1",
+        "full-path": "1.1",
+        "mac-address": "",
+        "enabled": false,
+        "disabled": false,
+        "description": "",
+        "bundle": "",
+        "bundle-speed": "",
+        "lldp-admin": "",
+        "mtu": "",
+        "flow-control": "",
+        "media-active": "",
+        "media-fixed": "",
+        "media-max": "",
+        "media-sfp": "",
+        "port-fwd-mode": "",
+        "qinq-ethertype": "",
+        "stp": "",
+        "stp-edge-port": "",
+        "stp-link-type": "",
+        "stp-auto-edge-port": "",
+        "stp-reset": "",
+        "sflow-poll-interval": "",
+        "sflow-poll-interval-global": "",
+        "vendor": "",
+        "vendor-oui": "",
+        "vendor-partnum": "",
+        "vendor-revision": "",
+        "virtual-wire": "",
+        "transmitter-technology": "",
+        "lacp-port-priority": ""
+      }
+    },
+    "net.dns-resolver": {
+      "kind": "net dns-resolver",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "route-domain": "",
+        "nameservers": [],
+        "forward-zones": [],
+        "description": "",
+        "cache-size": "",
+        "randomize-query-name-case": "",
+        "use-ipv4": "",
+        "use-ipv6": "",
+        "use-tcp": "",
+        "use-udp": "",
+        "answer-default-zones": "",
+        "prefetch": "",
+        "nameserver-min-rtt": "",
+        "nameserver-ttl": "",
+        "outbound-msg-retry": ""
+      }
+    },
+    "net.tunnel": {
+      "kind": "net tunnels tunnel",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "profile": "",
+        "local-address": "",
+        "remote-address": "",
+        "secondary-address": "",
+        "traffic-group": "",
+        "description": "",
+        "mtu": "",
+        "mode": "",
+        "idle-timeout": "",
+        "auto-lasthop": "",
+        "transparent": "",
+        "key": "",
+        "use-pmtu": "",
+        "tos": ""
+      }
+    },
+    "net.stp": {
+      "kind": "net stp",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "interfaces": [],
+        "vlans": [],
+        "description": "",
+        "mode": "",
+        "priority": "",
+        "external-path-cost": "",
+        "internal-path-cost": ""
+      }
+    },
+    "sys.dns": {
+      "kind": "sys dns",
+      "full-path": "",
+      "fields": {
+        "name": "",
+        "full-path": "",
+        "name-servers": [],
+        "search": []
+      }
+    },
+    "sys.ntp": {
+      "kind": "sys ntp",
+      "full-path": "",
+      "fields": {
+        "name": "",
+        "full-path": "",
+        "servers": [],
+        "timezone": "",
+        "restrict": []
+      }
+    },
+    "sys.snmp": {
+      "kind": "sys snmp",
+      "full-path": "",
+      "fields": {
+        "name": "",
+        "full-path": "",
+        "agent-addresses": [],
+        "communities": [],
+        "sys-contact": "",
+        "sys-location": "",
+        "sys-services": "",
+        "trap-community": "",
+        "users": [],
+        "traps": [],
+        "process-monitors": [],
+        "disk-monitors": []
+      }
+    },
+    "sys.global-settings": {
+      "kind": "sys global-settings",
+      "full-path": "",
+      "fields": {
+        "name": "",
+        "full-path": "",
+        "hostname": "",
+        "gui-setup": "",
+        "mgmt-dhcp": ""
+      }
+    },
+    "sys.provision": {
+      "kind": "sys provision",
+      "full-path": "absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "absent",
+        "level": "",
+        "cpu-ratio": "",
+        "memory-ratio": "",
+        "disk-ratio": ""
+      }
+    },
+    "sys.folder": {
+      "kind": "sys folder",
+      "full-path": "/Absent",
+      "fields": {
+        "name": "Absent",
+        "full-path": "/Absent",
+        "device-group": "",
+        "traffic-group": "",
+        "hidden": "",
+        "description": "",
+        "inherited-device-group": "",
+        "inherited-traffic-group": ""
+      }
+    },
+    "sys.file-ssl-cert": {
+      "kind": "sys file ssl-cert",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "source-path": "",
+        "cache-path": "",
+        "revision": "",
+        "description": "",
+        "issuer": "",
+        "subject": "",
+        "subject-alternative-name": "",
+        "expiration-string": "",
+        "expiration-date": "",
+        "fingerprint": "",
+        "serial-number": "",
+        "version": "",
+        "key-size": "",
+        "key-type": "",
+        "certificate-key-size": "",
+        "is-bundle": "",
+        "issuer-cert": "",
+        "bundle-certificates": [],
+        "cert-validation-options": [],
+        "cert-validators": [],
+        "checksum": "",
+        "mode": "",
+        "size": "",
+        "create-time": "",
+        "created-by": "",
+        "last-update-time": "",
+        "updated-by": ""
+      }
+    },
+    "sys.file-ssl-key": {
+      "kind": "sys file ssl-key",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "source-path": "",
+        "cache-path": "",
+        "revision": "",
+        "passphrase": "",
+        "description": "",
+        "key-size": "",
+        "key-type": "",
+        "security-type": "",
+        "checksum": "",
+        "mode": "",
+        "size": "",
+        "create-time": "",
+        "created-by": "",
+        "last-update-time": "",
+        "updated-by": ""
+      }
+    },
+    "sys.management-route": {
+      "kind": "sys management-route",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "network": "",
+        "gateway": "",
+        "mtu": "",
+        "description": ""
+      }
+    },
+    "cm.cert": {
+      "kind": "cm cert",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "source-path": "",
+        "cache-path": "",
+        "system-path": "",
+        "revision": "",
+        "issuer": "",
+        "subject": "",
+        "subject-alternative-name": "",
+        "expiration-string": "",
+        "expiration-date": "",
+        "fingerprint": "",
+        "serial-number": "",
+        "version": "",
+        "key-type": "",
+        "certificate-key-size": "",
+        "is-bundle": "",
+        "email": "",
+        "checksum": "",
+        "mode": "",
+        "size": "",
+        "create-time": "",
+        "created-by": "",
+        "last-update-time": "",
+        "updated-by": ""
+      }
+    },
+    "cm.key": {
+      "kind": "cm key",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "source-path": "",
+        "cache-path": "",
+        "system-path": "",
+        "revision": "",
+        "key-size": "",
+        "key-type": "",
+        "security-type": "",
+        "checksum": "",
+        "mode": "",
+        "size": "",
+        "create-time": "",
+        "created-by": "",
+        "last-update-time": "",
+        "updated-by": ""
+      }
+    },
+    "cm.device": {
+      "kind": "cm device",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "hostname": "",
+        "management-ip": "",
+        "self-device": "",
+        "base-mac": "",
+        "build": "",
+        "edition": "",
+        "version": "",
+        "product": "",
+        "platform-id": "",
+        "chassis-id": "",
+        "marketing-name": "",
+        "time-zone": "",
+        "cert": "",
+        "key": "",
+        "description": "",
+        "comment": "",
+        "contact": "",
+        "location": "",
+        "mirror-ip": "",
+        "mirror-secondary-ip": "",
+        "multicast-interface": "",
+        "multicast-ip": "",
+        "multicast-port": "",
+        "unicast-address": []
+      }
+    },
+    "cm.device-group": {
+      "kind": "cm device-group",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "",
+        "devices": [],
+        "auto-sync": "",
+        "network-failover": "",
+        "hidden": "",
+        "description": "",
+        "save-on-auto-sync": "",
+        "full-load-on-sync": "",
+        "asm-sync": "",
+        "incremental-config-sync-size-max": ""
+      }
+    },
+    "cm.traffic-group": {
+      "kind": "cm traffic-group",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "unit-id": "",
+        "description": "",
+        "default-device": "",
+        "ha-load-factor": "",
+        "ha-order": [],
+        "ha-group": "",
+        "auto-failback-enabled": "",
+        "auto-failback-time": "",
+        "mac": ""
+      }
+    },
+    "cm.trust-domain": {
+      "kind": "cm trust-domain",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "ca-cert": "",
+        "ca-cert-bundle": "",
+        "ca-key": "",
+        "ca-devices": [],
+        "guid": "",
+        "status": "",
+        "trust-group": ""
+      }
+    },
+    "cm.ha-group": {
+      "kind": "cm ha-group",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "enabled-state": "",
+        "active-bonus": "",
+        "pools": [],
+        "trunks": []
+      }
+    },
+    "gtm.datacenter": {
+      "kind": "gtm datacenter",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "contact": "",
+        "location": "",
+        "description": "",
+        "prober-pool": "",
+        "prober-preference": "",
+        "prober-fallback": "",
+        "state": ""
+      }
+    },
+    "gtm.server": {
+      "kind": "gtm server",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "datacenter": "",
+        "monitor": "",
+        "product": "",
+        "addresses": [],
+        "virtual-servers": [],
+        "description": "",
+        "state": "",
+        "prober-pool": "",
+        "virtual-server-discovery": ""
+      }
+    },
+    "gtm.pool": {
+      "kind": "gtm pool",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "record-type": "a",
+        "monitor": "",
+        "load-balancing-mode": "",
+        "alternate-mode": "",
+        "fallback-mode": "",
+        "fallback-ip": "",
+        "ttl": "",
+        "max-answers-returned": "",
+        "verify-member-availability": "",
+        "members": [],
+        "description": "",
+        "state": ""
+      }
+    },
+    "gtm.wideip": {
+      "kind": "gtm wideip",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "record-type": "a",
+        "pools": [],
+        "aliases": [],
+        "pool-lb-mode": "",
+        "last-resort-pool": "",
+        "persistence": "",
+        "description": "",
+        "state": ""
+      }
+    },
+    "gtm.listener": {
+      "kind": "gtm listener",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "address": "",
+        "port": "",
+        "ip-protocol": "",
+        "mask": "",
+        "pool": "",
+        "profiles": [],
+        "rules": [],
+        "source-address-translation": "",
+        "vlans": [],
+        "vlans-disabled": false,
+        "vlans-enabled": false,
+        "state": "",
+        "description": ""
+      }
+    },
+    "apm.access-policy": {
+      "kind": "apm policy access-policy",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "start-item": "",
+        "default-ending": "",
+        "items": [],
+        "description": ""
+      }
+    },
+    "apm.policy-item": {
+      "kind": "apm policy policy-item",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "caption": "",
+        "color": "",
+        "type": "",
+        "agents": [],
+        "description": ""
+      }
+    },
+    "apm.policy-agent": {
+      "kind": "apm policy agent",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "type": "ending-allow",
+        "customization-group": "",
+        "auth": "",
+        "server": "",
+        "max-logon-attempt": "",
+        "auth-max-logon-attempt": "",
+        "fetch-nested-groups": "",
+        "fetch-primary-groups": "",
+        "password-source": "",
+        "query": "",
+        "query-attrname": "",
+        "query-filter": "",
+        "show-extended-error": "",
+        "upn": "",
+        "username-source": "",
+        "attribute-consuming-service": "",
+        "attr-consuming-service-session-var": "",
+        "hints": ""
+      }
+    },
+    "apm.customization-source": {
+      "kind": "apm policy customization-source",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": ""
+      }
+    },
+    "apm.oauth-db-instance": {
+      "kind": "apm oauth db-instance",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "db-name": "",
+        "purge-frequency": "",
+        "purge-time": "",
+        "description": ""
+      }
+    },
+    "apm.default-report": {
+      "kind": "apm report default-report",
+      "full-path": "",
+      "fields": {
+        "name": "",
+        "full-path": "",
+        "report-name": "",
+        "user": ""
+      }
+    },
+    "security.firewall-policy": {
+      "kind": "security firewall policy",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "rules": [],
+        "rule-lists": []
+      }
+    },
+    "security.firewall-rule-list": {
+      "kind": "security firewall rule-list",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "rules": []
+      }
+    },
+    "security.firewall-address-list": {
+      "kind": "security firewall address-list",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "addresses": [],
+        "address-lists": [],
+        "fqdns": []
+      }
+    },
+    "security.firewall-port-list": {
+      "kind": "security firewall port-list",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "ports": []
+      }
+    },
+    "security.nat-policy": {
+      "kind": "security nat policy",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "rules": [],
+        "rule-lists": []
+      }
+    },
+    "security.nat-source-translation": {
+      "kind": "security nat source-translation",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "type": "",
+        "addresses": [],
+        "ports": []
+      }
+    }
+  },
+  "stated": {
+    "sources/checkout.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Shop/checkout",
+        "fields": {
+          "name": "checkout",
+          "full-path": "/Shop/checkout",
+          "destination": "/Shop/10.2.0.10%5:443",
+          "pool": "/Shop/blue",
+          "rules": [
+            "/Shop/route"
+          ],
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "policies": [
+            "/Shop/paths"
+          ],
+          "mask": "255.255.255.255",
+          "source": "0.0.0.0%5/0",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Shop/checkout_v6",
+        "fields": {
+          "name": "checkout_v6",
+          "full-path": "/Shop/checkout_v6",
+          "destination": "/Shop/2001:db8::20%5.443",
+          "pool": "/Shop/gone",
+          "source": "::%5/0",
+          "ip-protocol": "tcp",
+          "state": "disabled",
+          "vlans": [
+            "/Common/external"
+          ],
+          "vlans-enabled": true
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Shop/idle",
+        "fields": {
+          "name": "idle",
+          "full-path": "/Shop/idle",
+          "destination": "/Shop/10.2.0.11%5:80",
+          "mask": "255.255.255.255",
+          "source": "0.0.0.0%5/0",
+          "ip-protocol": "tcp",
+          "state": "disabled"
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Shop/blue",
+        "fields": {
+          "name": "blue",
+          "full-path": "/Shop/blue",
+          "monitor": "min 1 of { /Common/checkout_http /Common/tcp }",
+          "load-balancing-mode": "least-connections-member",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web1:8443",
+              "fields": {
+                "name": "/Common/web1:8443",
+                "address": "10.3.29.10",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "2",
+                "priority-group": "10",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web2:8443",
+              "fields": {
+                "name": "/Common/web2:8443",
+                "address": "10.3.29.11",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Shop/2001:db8::99%5.8443",
+              "fields": {
+                "name": "/Shop/2001:db8::99%5.8443",
+                "address": "2001:db8::99%5",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ],
+          "description": "Checkout \\\"blue\\\" (live\\?)"
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Shop/green",
+        "fields": {
+          "name": "green",
+          "full-path": "/Shop/green",
+          "monitor": "/Common/checkout_http and /Common/tcp",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Shop/v6:8443",
+              "fields": {
+                "name": "/Shop/v6:8443",
+                "address": "2001:db8::11%5",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Shop/images",
+        "fields": {
+          "name": "images",
+          "full-path": "/Shop/images"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web1",
+        "fields": {
+          "name": "web1",
+          "full-path": "/Common/web1",
+          "address": "10.3.29.10"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web2",
+        "fields": {
+          "name": "web2",
+          "full-path": "/Common/web2",
+          "address": "10.3.29.11",
+          "description": "second \\\"spare\\\" server",
+          "monitor": "/Common/icmp"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Shop/v6",
+        "fields": {
+          "name": "v6",
+          "full-path": "/Shop/v6",
+          "address": "2001:db8::11%5"
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Shop/route",
+        "fields": {
+          "name": "route",
+          "full-path": "/Shop/route",
+          "body": "when HTTP_REQUEST {\n    if { [HTTP::path] starts_with \"/new\" } {\n        pool green\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Shop/route",
+            "fields": {
+              "pools": [
+                "/Shop/green"
+              ],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm monitor",
+        "full-path": "/Common/checkout_http",
+        "fields": {
+          "name": "checkout_http",
+          "full-path": "/Common/checkout_http",
+          "type": "http",
+          "interval": "5",
+          "defaults-from": "/Common/http"
+        }
+      },
+      {
+        "kind": "ltm policy",
+        "full-path": "/Shop/paths",
+        "fields": {
+          "name": "paths",
+          "full-path": "/Shop/paths",
+          "rules": [
+            {
+              "kind": "ltm policy-rule",
+              "full-path": "images",
+              "fields": {
+                "name": "images",
+                "ordinal": 0,
+                "conditions": [],
+                "actions": [
+                  {
+                    "kind": "ltm policy-action",
+                    "full-path": "0",
+                    "fields": {
+                      "index": 0,
+                      "target": "forward",
+                      "verb": "select",
+                      "pool": "/Shop/images",
+                      "location": "",
+                      "name": "",
+                      "value": "",
+                      "path": "",
+                      "query": "",
+                      "host": "",
+                      "event": ""
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "net vlan",
+        "full-path": "/Common/external",
+        "fields": {
+          "name": "external",
+          "full-path": "/Common/external"
+        }
+      }
+    ],
+    "bigip/bigip.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/www_vs",
+        "fields": {
+          "name": "www_vs",
+          "full-path": "/Common/www_vs",
+          "destination": "/Common/10.0.0.1:443",
+          "pool": "/Common/web_pool",
+          "rules": [
+            "/Common/route_by_host",
+            "/Common/ip_blocklist",
+            "/Common/uri_rewrite"
+          ],
+          "profiles": [
+            "/Common/my_http_profile { context all }",
+            "/Common/my_tcp_profile { context all }",
+            "/Common/my_clientssl { context clientside }",
+            "/Common/my_serverssl { context serverside }",
+            "/Common/my_oneconnect { }"
+          ],
+          "persist": [
+            "/Common/my_cookie_persist { default yes }"
+          ],
+          "snatpool": "/Common/my_snatpool",
+          "source-address-translation": "snat"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/api_vs",
+        "fields": {
+          "name": "api_vs",
+          "full-path": "/Common/api_vs",
+          "destination": "/Common/10.0.0.2:443",
+          "pool": "/Common/api_pool",
+          "rules": [
+            "/Common/route_by_host"
+          ],
+          "profiles": [
+            "/Common/my_http_profile { }",
+            "/Common/my_tcp_profile { }",
+            "/Common/my_clientssl { }"
+          ]
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/ssl_only_vs",
+        "fields": {
+          "name": "ssl_only_vs",
+          "full-path": "/Common/ssl_only_vs",
+          "destination": "/Common/10.0.0.3:443",
+          "pool": "/Common/web_pool",
+          "rules": [
+            "/Common/ssl_info",
+            "/Common/route_by_host"
+          ],
+          "profiles": [
+            "/Common/my_tcp_profile { }",
+            "/Common/my_clientssl { }"
+          ]
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/bad_vs",
+        "fields": {
+          "name": "bad_vs",
+          "full-path": "/Common/bad_vs",
+          "destination": "/Common/10.0.0.4:80",
+          "pool": "/Common/nonexistent_pool",
+          "rules": [
+            "/Common/nonexistent_rule",
+            "/Common/bad_references",
+            "/Common/bad_references"
+          ],
+          "profiles": [
+            "/Common/my_tcp_profile { }"
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/web_pool",
+        "fields": {
+          "name": "web_pool",
+          "full-path": "/Common/web_pool",
+          "monitor": "/Common/my_http_monitor",
+          "load-balancing-mode": "round-robin",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web1:80",
+              "fields": {
+                "name": "/Common/web1:80",
+                "address": "10.0.1.10",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web2:80",
+              "fields": {
+                "name": "/Common/web2:80",
+                "address": "10.0.1.11",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/api_pool",
+        "fields": {
+          "name": "api_pool",
+          "full-path": "/Common/api_pool",
+          "monitor": "/Common/my_http_monitor",
+          "load-balancing-mode": "least-connections-member",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web2:8080",
+              "fields": {
+                "name": "/Common/web2:8080",
+                "address": "10.0.1.11",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web3:8080",
+              "fields": {
+                "name": "/Common/web3:8080",
+                "address": "10.0.1.12",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/empty_pool",
+        "fields": {
+          "name": "empty_pool",
+          "full-path": "/Common/empty_pool",
+          "monitor": "/Common/my_http_monitor"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web1",
+        "fields": {
+          "name": "web1",
+          "full-path": "/Common/web1",
+          "address": "10.0.1.10"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web2",
+        "fields": {
+          "name": "web2",
+          "full-path": "/Common/web2",
+          "address": "10.0.1.11"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web3",
+        "fields": {
+          "name": "web3",
+          "full-path": "/Common/web3",
+          "address": "10.0.1.12"
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/route_by_host",
+        "fields": {
+          "name": "route_by_host",
+          "full-path": "/Common/route_by_host",
+          "body": "when HTTP_REQUEST {\n        if { [class match [HTTP::host] equals allowed_hosts] } {\n            switch -glob [HTTP::uri] {\n                \"/api/*\" {\n                    pool /Common/api_pool\n                }\n                default {\n                    pool /Common/web_pool\n                }\n            }\n        } else {\n            reject\n        }\n    }",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/route_by_host",
+            "fields": {
+              "pools": [
+                "/Common/api_pool",
+                "/Common/web_pool"
+              ],
+              "persists": [],
+              "data-groups": [
+                "/Common/allowed_hosts"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/ip_blocklist",
+        "fields": {
+          "name": "ip_blocklist",
+          "full-path": "/Common/ip_blocklist",
+          "body": "when CLIENT_ACCEPTED {\n        if { [class match [IP::remote_addr] equals blocked_ips] } {\n            drop\n        }\n    }",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/ip_blocklist",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": [
+                "/Common/blocked_ips"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/uri_rewrite",
+        "fields": {
+          "name": "uri_rewrite",
+          "full-path": "/Common/uri_rewrite",
+          "body": "when HTTP_REQUEST priority 100 {\n        set redirect_target [class lookup [HTTP::uri] uri_redirect_map]\n        if { $redirect_target ne \"\" } {\n            HTTP::redirect \"https://[HTTP::host]$redirect_target\"\n        }\n    }",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/uri_rewrite",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": [
+                "/Common/uri_redirect_map"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/ssl_info",
+        "fields": {
+          "name": "ssl_info",
+          "full-path": "/Common/ssl_info",
+          "body": "when CLIENTSSL_HANDSHAKE {\n        log local0. \"Client SSL: [SSL::cipher name] [SSL::cipher version]\"\n    }",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/ssl_info",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/bad_references",
+        "fields": {
+          "name": "bad_references",
+          "full-path": "/Common/bad_references",
+          "body": "when HTTP_REQUEST {\n        # This references a data-group that does not exist\n        if { [class match [HTTP::host] equals nonexistent_datagroup] } {\n            drop\n        }\n        # This references a pool that does not exist\n        pool /Common/missing_pool\n        # This references a SNAT pool that does not exist\n        snatpool /Common/missing_snatpool\n    }",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/bad_references",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/my_http_profile",
+        "fields": {
+          "name": "my_http_profile",
+          "full-path": "/Common/my_http_profile",
+          "type": "ProfileType.HTTP",
+          "defaults-from": "/Common/http",
+          "insert-xforwarded-for": "enabled"
+        }
+      },
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/my_tcp_profile",
+        "fields": {
+          "name": "my_tcp_profile",
+          "full-path": "/Common/my_tcp_profile",
+          "defaults-from": "/Common/tcp",
+          "idle-timeout": "300"
+        }
+      },
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/my_clientssl",
+        "fields": {
+          "name": "my_clientssl",
+          "full-path": "/Common/my_clientssl",
+          "type": "ProfileType.CLIENT_SSL",
+          "defaults-from": "/Common/clientssl",
+          "cert": "/Common/default.crt",
+          "key": "/Common/default.key"
+        }
+      },
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/my_serverssl",
+        "fields": {
+          "name": "my_serverssl",
+          "full-path": "/Common/my_serverssl",
+          "type": "ProfileType.SERVER_SSL",
+          "defaults-from": "/Common/serverssl"
+        }
+      },
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/my_oneconnect",
+        "fields": {
+          "name": "my_oneconnect",
+          "full-path": "/Common/my_oneconnect",
+          "type": "ProfileType.ONE_CONNECT",
+          "defaults-from": "/Common/oneconnect"
+        }
+      },
+      {
+        "kind": "ltm monitor",
+        "full-path": "/Common/my_http_monitor",
+        "fields": {
+          "name": "my_http_monitor",
+          "full-path": "/Common/my_http_monitor",
+          "type": "http",
+          "interval": "10",
+          "timeout": "31",
+          "send": "GET /health HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+          "recv": "200 OK",
+          "defaults-from": "/Common/http"
+        }
+      },
+      {
+        "kind": "ltm persistence",
+        "full-path": "/Common/my_cookie_persist",
+        "fields": {
+          "name": "my_cookie_persist",
+          "full-path": "/Common/my_cookie_persist",
+          "defaults-from": "/Common/cookie",
+          "cookie-name": "SERVERID"
+        }
+      },
+      {
+        "kind": "ltm persistence",
+        "full-path": "/Common/my_source_persist",
+        "fields": {
+          "name": "my_source_persist",
+          "full-path": "/Common/my_source_persist",
+          "type": "source-addr",
+          "defaults-from": "/Common/source_addr",
+          "timeout": "300"
+        }
+      },
+      {
+        "kind": "ltm snatpool",
+        "full-path": "/Common/my_snatpool",
+        "fields": {
+          "name": "my_snatpool",
+          "full-path": "/Common/my_snatpool",
+          "members": [
+            "10.0.2.100",
+            "10.0.2.101"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/allowed_hosts",
+        "fields": {
+          "name": "allowed_hosts",
+          "full-path": "/Common/allowed_hosts",
+          "type": "string",
+          "records": [
+            "www.example.com",
+            "api.example.com",
+            "admin.example.com"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/blocked_ips",
+        "fields": {
+          "name": "blocked_ips",
+          "full-path": "/Common/blocked_ips",
+          "type": "ip",
+          "records": [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/uri_redirect_map",
+        "fields": {
+          "name": "uri_redirect_map",
+          "full-path": "/Common/uri_redirect_map",
+          "type": "string",
+          "records": [
+            "/old-path",
+            "/legacy"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/unused_datagroup",
+        "fields": {
+          "name": "unused_datagroup",
+          "full-path": "/Common/unused_datagroup",
+          "type": "string",
+          "records": [
+            "test_entry"
+          ]
+        }
+      }
+    ],
+    "bigip/bigip_base.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/app_https_vs",
+        "fields": {
+          "name": "app_https_vs",
+          "full-path": "/Common/app_https_vs",
+          "destination": "/Common/192.0.2.10%12:443",
+          "pool": "/Common/web_pool",
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }",
+            "/Common/clientssl { }"
+          ],
+          "source-address-translation": "automap",
+          "source": "0.0.0.0/0",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/foo/app_api_vs",
+        "fields": {
+          "name": "app_api_vs",
+          "full-path": "/foo/app_api_vs",
+          "destination": "/foo/198.51.100.20:8443",
+          "pool": "/foo/api_pool",
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "snatpool": "/Common/snatpool_egress",
+          "source-address-translation": "snat",
+          "ip-protocol": "tcp",
+          "translate-address": "enabled",
+          "translate-port": "enabled"
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/web_pool",
+        "fields": {
+          "name": "web_pool",
+          "full-path": "/Common/web_pool",
+          "monitor": "/Common/https",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/api.example.com:443",
+              "fields": {
+                "name": "/Common/api.example.com:443",
+                "address": "",
+                "port": 443,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/foo/app1-node:8080",
+              "fields": {
+                "name": "/foo/app1-node:8080",
+                "address": "10.10.12.5",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/foo/api_pool",
+        "fields": {
+          "name": "api_pool",
+          "full-path": "/foo/api_pool",
+          "monitor": "/Common/tcp",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/10.10.12.20:8443",
+              "fields": {
+                "name": "/Common/10.10.12.20:8443",
+                "address": "10.10.12.20",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/api.example.com",
+        "fields": {
+          "name": "api.example.com",
+          "full-path": "/Common/api.example.com",
+          "fqdn": "api.example.com"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/foo/app1-node",
+        "fields": {
+          "name": "app1-node",
+          "full-path": "/foo/app1-node",
+          "address": "10.10.12.5%0"
+        }
+      },
+      {
+        "kind": "ltm snatpool",
+        "full-path": "/Common/snatpool_egress",
+        "fields": {
+          "name": "snatpool_egress",
+          "full-path": "/Common/snatpool_egress",
+          "members": [
+            "/Common/192.0.2.200",
+            "/Common/192.0.2.201"
+          ]
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/0",
+        "fields": {
+          "name": "0",
+          "full-path": "/Common/0",
+          "vlans": [
+            "/Common/internal",
+            "/Common/external"
+          ]
+        }
+      },
+      {
+        "kind": "sys file ssl-key",
+        "full-path": "/Common/f5_api_com.key",
+        "fields": {
+          "name": "f5_api_com.key",
+          "full-path": "/Common/f5_api_com.key",
+          "source-path": "file:///config/ssl/ssl.key/f5_api_com.key",
+          "passphrase": "$M$dw$gJ3HaeiGt0skpPsA6hli9PsO/8yo5M6FkI1CHOPiN4GgC/h5Tln6v01SC2727mtleKP9Hw/Vnwio8eOiXi4umiV+IidOxMwtZinL8WYrqX0="
+        }
+      }
+    ],
+    "for_f5_query/ltm.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/web_vs",
+        "fields": {
+          "name": "web_vs",
+          "full-path": "/Common/web_vs",
+          "destination": "/Common/10.0.0.10:80",
+          "pool": "/Common/web_pool",
+          "rules": [
+            "/Common/log_rule"
+          ],
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "mask": "255.255.255.255",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/web_secure_vs",
+        "fields": {
+          "name": "web_secure_vs",
+          "full-path": "/Common/web_secure_vs",
+          "destination": "/Common/10.0.0.10:443",
+          "pool": "/Common/web_pool",
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "mask": "255.255.255.255",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/api_vs",
+        "fields": {
+          "name": "api_vs",
+          "full-path": "/Common/api_vs",
+          "destination": "/Common/10.0.0.20:443",
+          "pool": "/Common/api_pool",
+          "rules": [
+            "/Common/ip_blocklist_rule",
+            "/Common/api_auth_rule",
+            "/Common/api_router_rule",
+            "/Common/log_rule"
+          ],
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "mask": "255.255.255.255",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/legacy_vs",
+        "fields": {
+          "name": "legacy_vs",
+          "full-path": "/Common/legacy_vs",
+          "destination": "/Common/192.168.50.100:80",
+          "pool": "/Common/legacy_pool",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/forwarder_vs",
+        "fields": {
+          "name": "forwarder_vs",
+          "full-path": "/Common/forwarder_vs",
+          "destination": "/Common/0.0.0.0:0",
+          "profiles": [
+            "/Common/fastL4 { }"
+          ],
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/vpn_vs",
+        "fields": {
+          "name": "vpn_vs",
+          "full-path": "/Common/vpn_vs",
+          "destination": "/Common/10.0.0.30:443",
+          "pool": "/Common/api_pool",
+          "profiles": [
+            "/Common/employee_login_profile { }",
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "mask": "255.255.255.255",
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/web_pool",
+        "fields": {
+          "name": "web_pool",
+          "full-path": "/Common/web_pool",
+          "monitor": "/Common/http",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web1:80",
+              "fields": {
+                "name": "/Common/web1:80",
+                "address": "10.0.1.10",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/web2:80",
+              "fields": {
+                "name": "/Common/web2:80",
+                "address": "10.0.1.11",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/api_pool",
+        "fields": {
+          "name": "api_pool",
+          "full-path": "/Common/api_pool",
+          "monitor": "/Common/https",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/api1:8443",
+              "fields": {
+                "name": "/Common/api1:8443",
+                "address": "10.0.2.20",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/api2:8443",
+              "fields": {
+                "name": "/Common/api2:8443",
+                "address": "10.0.2.21",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/legacy_pool",
+        "fields": {
+          "name": "legacy_pool",
+          "full-path": "/Common/legacy_pool",
+          "monitor": "/Common/http",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/legacy1:80",
+              "fields": {
+                "name": "/Common/legacy1:80",
+                "address": "192.168.50.10",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/unused_pool",
+        "fields": {
+          "name": "unused_pool",
+          "full-path": "/Common/unused_pool",
+          "monitor": "/Common/tcp"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web1",
+        "fields": {
+          "name": "web1",
+          "full-path": "/Common/web1",
+          "address": "10.0.1.10"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/web2",
+        "fields": {
+          "name": "web2",
+          "full-path": "/Common/web2",
+          "address": "10.0.1.11"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/api1",
+        "fields": {
+          "name": "api1",
+          "full-path": "/Common/api1",
+          "address": "10.0.2.20"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/api2",
+        "fields": {
+          "name": "api2",
+          "full-path": "/Common/api2",
+          "address": "10.0.2.21"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/legacy1",
+        "fields": {
+          "name": "legacy1",
+          "full-path": "/Common/legacy1",
+          "address": "192.168.50.10"
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/log_rule",
+        "fields": {
+          "name": "log_rule",
+          "full-path": "/Common/log_rule",
+          "body": "when HTTP_REQUEST {\n    log local0. \"[HTTP::host] [HTTP::uri]\"\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/log_rule",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/maintenance_rule",
+        "fields": {
+          "name": "maintenance_rule",
+          "full-path": "/Common/maintenance_rule",
+          "body": "when HTTP_REQUEST {\n    HTTP::respond 503 content \"down for maintenance\"\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/maintenance_rule",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/ip_blocklist_rule",
+        "fields": {
+          "name": "ip_blocklist_rule",
+          "full-path": "/Common/ip_blocklist_rule",
+          "body": "when CLIENT_ACCEPTED {\n    if { [class match [IP::client_addr] equals banned_ips] } {\n        log local0. \"blocked [IP::client_addr]\"\n        reject\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/ip_blocklist_rule",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": [
+                "/Common/banned_ips"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/api_router_rule",
+        "fields": {
+          "name": "api_router_rule",
+          "full-path": "/Common/api_router_rule",
+          "body": "when HTTP_REQUEST {\n    set tgt [class match -value [HTTP::path] starts_with routing_map]\n    if { $tgt ne \"\" } {\n        pool $tgt\n    } else {\n        pool /Common/web_pool\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/api_router_rule",
+            "fields": {
+              "pools": [
+                "/Common/web_pool"
+              ],
+              "persists": [],
+              "data-groups": [
+                "/Common/routing_map"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/api_auth_rule",
+        "fields": {
+          "name": "api_auth_rule",
+          "full-path": "/Common/api_auth_rule",
+          "body": "when HTTP_REQUEST {\n    set key [HTTP::header X-API-Key]\n    if { ! [class match $key equals api_keys] } {\n        HTTP::respond 401 content \"missing or invalid api key\"\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/api_auth_rule",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": [
+                "/Common/api_keys"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/banned_ips",
+        "fields": {
+          "name": "banned_ips",
+          "full-path": "/Common/banned_ips",
+          "type": "ip",
+          "records": [
+            "10.99.0.0/16",
+            "198.51.100.7/32"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/api_keys",
+        "fields": {
+          "name": "api_keys",
+          "full-path": "/Common/api_keys",
+          "type": "string",
+          "records": [
+            "deadbeef",
+            "cafebabe"
+          ]
+        }
+      },
+      {
+        "kind": "ltm data-group",
+        "full-path": "/Common/routing_map",
+        "fields": {
+          "name": "routing_map",
+          "full-path": "/Common/routing_map",
+          "type": "string",
+          "records": [
+            "/api",
+            "/legacy"
+          ]
+        }
+      }
+    ],
+    "for_f5_query/gtm.conf": [
+      {
+        "kind": "gtm datacenter",
+        "full-path": "/Common/dc-east",
+        "fields": {
+          "name": "dc-east",
+          "full-path": "/Common/dc-east"
+        }
+      },
+      {
+        "kind": "gtm datacenter",
+        "full-path": "/Common/dc-west",
+        "fields": {
+          "name": "dc-west",
+          "full-path": "/Common/dc-west"
+        }
+      },
+      {
+        "kind": "gtm server",
+        "full-path": "/Common/bigip-east",
+        "fields": {
+          "name": "bigip-east",
+          "full-path": "/Common/bigip-east",
+          "datacenter": "/Common/dc-east",
+          "virtual-servers": [
+            "10.0.0.10:80",
+            "10.0.0.10:443",
+            "10.0.0.20:443"
+          ]
+        }
+      },
+      {
+        "kind": "gtm server",
+        "full-path": "/Common/bigip-west",
+        "fields": {
+          "name": "bigip-west",
+          "full-path": "/Common/bigip-west",
+          "datacenter": "/Common/dc-west",
+          "virtual-servers": [
+            "10.1.0.10:80"
+          ]
+        }
+      },
+      {
+        "kind": "gtm pool",
+        "full-path": "/Common/example_app_pool",
+        "fields": {
+          "name": "example_app_pool",
+          "full-path": "/Common/example_app_pool",
+          "monitor": "/Common/gateway_icmp",
+          "members": [
+            {
+              "name": "/Common/bigip-east:/Common/web_vs",
+              "service-port": "",
+              "order": "0",
+              "member-order": "",
+              "ratio": "",
+              "monitor": "",
+              "static-target": "",
+              "state": "",
+              "description": ""
+            },
+            {
+              "name": "/Common/bigip-west:/Common/web_vs",
+              "service-port": "",
+              "order": "1",
+              "member-order": "",
+              "ratio": "",
+              "monitor": "",
+              "static-target": "",
+              "state": "",
+              "description": ""
+            }
+          ]
+        }
+      },
+      {
+        "kind": "gtm pool",
+        "full-path": "/Common/api_app_pool",
+        "fields": {
+          "name": "api_app_pool",
+          "full-path": "/Common/api_app_pool",
+          "monitor": "/Common/gateway_icmp",
+          "members": [
+            {
+              "name": "/Common/bigip-east:/Common/api_vs",
+              "service-port": "",
+              "order": "0",
+              "member-order": "",
+              "ratio": "",
+              "monitor": "",
+              "static-target": "",
+              "state": "",
+              "description": ""
+            }
+          ]
+        }
+      },
+      {
+        "kind": "gtm wideip",
+        "full-path": "/Common/www.example.com",
+        "fields": {
+          "name": "www.example.com",
+          "full-path": "/Common/www.example.com",
+          "pools": [
+            "/Common/example_app_pool"
+          ]
+        }
+      },
+      {
+        "kind": "gtm wideip",
+        "full-path": "/Common/api.example.com",
+        "fields": {
+          "name": "api.example.com",
+          "full-path": "/Common/api.example.com",
+          "pools": [
+            "/Common/api_app_pool"
+          ]
+        }
+      }
+    ],
+    "for_f5_query/apm.conf": [
+      {
+        "kind": "apm policy access-policy",
+        "full-path": "/Common/employee_login",
+        "fields": {
+          "name": "employee_login",
+          "full-path": "/Common/employee_login",
+          "start-item": "/Common/employee_login_ent",
+          "default-ending": "/Common/employee_login_end_deny",
+          "items": [
+            "/Common/employee_login_ent",
+            "/Common/employee_login_logon_page",
+            "/Common/employee_login_localdb_auth",
+            "/Common/employee_login_end_allow",
+            "/Common/employee_login_end_deny"
+          ]
+        }
+      },
+      {
+        "kind": "apm policy policy-item",
+        "full-path": "/Common/employee_login_ent",
+        "fields": {
+          "name": "employee_login_ent",
+          "full-path": "/Common/employee_login_ent",
+          "caption": "Start"
+        }
+      },
+      {
+        "kind": "apm policy policy-item",
+        "full-path": "/Common/employee_login_logon_page",
+        "fields": {
+          "name": "employee_login_logon_page",
+          "full-path": "/Common/employee_login_logon_page",
+          "caption": "Logon Page",
+          "agents": [
+            "/Common/employee_login_logon_page_ag"
+          ]
+        }
+      },
+      {
+        "kind": "apm policy policy-item",
+        "full-path": "/Common/employee_login_localdb_auth",
+        "fields": {
+          "name": "employee_login_localdb_auth",
+          "full-path": "/Common/employee_login_localdb_auth",
+          "caption": "LocalDB Auth",
+          "agents": [
+            "/Common/employee_login_localdb_auth_ag"
+          ]
+        }
+      },
+      {
+        "kind": "apm policy policy-item",
+        "full-path": "/Common/employee_login_end_allow",
+        "fields": {
+          "name": "employee_login_end_allow",
+          "full-path": "/Common/employee_login_end_allow",
+          "caption": "Allow"
+        }
+      },
+      {
+        "kind": "apm policy policy-item",
+        "full-path": "/Common/employee_login_end_deny",
+        "fields": {
+          "name": "employee_login_end_deny",
+          "full-path": "/Common/employee_login_end_deny",
+          "caption": "Deny"
+        }
+      },
+      {
+        "kind": "apm policy agent",
+        "full-path": "/Common/employee_login_logon_page_ag",
+        "fields": {
+          "name": "employee_login_logon_page_ag",
+          "full-path": "/Common/employee_login_logon_page_ag",
+          "type": "logon-page",
+          "customization-group": "/Common/employee_login_logon_page_ag"
+        }
+      },
+      {
+        "kind": "apm policy agent",
+        "full-path": "/Common/employee_login_localdb_auth_ag",
+        "fields": {
+          "name": "employee_login_localdb_auth_ag",
+          "full-path": "/Common/employee_login_localdb_auth_ag",
+          "type": "aaa-localdb"
+        }
+      }
+    ],
+    "for_f5_query/sysadmin/lab_localhost.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/admin_vs",
+        "fields": {
+          "name": "admin_vs",
+          "full-path": "/Common/admin_vs",
+          "destination": "/Common/10.1.0.50:443",
+          "pool": "/Common/external_pool",
+          "rules": [
+            "/Common/loopback_node_rule",
+            "/Common/internal_route_rule"
+          ],
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ],
+          "vlans": [
+            "/Common/internal"
+          ],
+          "vlans-enabled": true
+        }
+      },
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/public_vs",
+        "fields": {
+          "name": "public_vs",
+          "full-path": "/Common/public_vs",
+          "destination": "/Common/198.51.100.50:443",
+          "pool": "/Common/external_pool",
+          "profiles": [
+            "/Common/http { }",
+            "/Common/tcp { }"
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/loopback_pool",
+        "fields": {
+          "name": "loopback_pool",
+          "full-path": "/Common/loopback_pool",
+          "monitor": "/Common/tcp",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/loopback_n:8080",
+              "fields": {
+                "name": "/Common/loopback_n:8080",
+                "address": "127.0.0.1",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/wildcard_pool",
+        "fields": {
+          "name": "wildcard_pool",
+          "full-path": "/Common/wildcard_pool",
+          "monitor": "/Common/tcp",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/anyhost:80",
+              "fields": {
+                "name": "/Common/anyhost:80",
+                "address": "0.0.0.0",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/external_pool",
+        "fields": {
+          "name": "external_pool",
+          "full-path": "/Common/external_pool",
+          "monitor": "/Common/https",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/ext1:443",
+              "fields": {
+                "name": "/Common/ext1:443",
+                "address": "10.5.0.10",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/loopback_node_rule",
+        "fields": {
+          "name": "loopback_node_rule",
+          "full-path": "/Common/loopback_node_rule",
+          "body": "when HTTP_REQUEST {\n    if { [HTTP::uri] starts_with \"/admin\" } {\n        node 127.0.0.1 8080\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/loopback_node_rule",
+            "fields": {
+              "pools": [],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "ltm rule",
+        "full-path": "/Common/internal_route_rule",
+        "fields": {
+          "name": "internal_route_rule",
+          "full-path": "/Common/internal_route_rule",
+          "body": "when HTTP_REQUEST {\n    if { [HTTP::host] eq \"internal.example.com\" } {\n        pool /Common/external_pool\n    }\n}",
+          "refs": {
+            "kind": "ltm rule-refs",
+            "full-path": "/Common/internal_route_rule",
+            "fields": {
+              "pools": [
+                "/Common/external_pool"
+              ],
+              "persists": [],
+              "data-groups": []
+            }
+          }
+        }
+      },
+      {
+        "kind": "net vlan",
+        "full-path": "/Common/external",
+        "fields": {
+          "name": "external",
+          "full-path": "/Common/external",
+          "tag": 100,
+          "interfaces": [
+            "1.1"
+          ]
+        }
+      },
+      {
+        "kind": "net vlan",
+        "full-path": "/Common/internal",
+        "fields": {
+          "name": "internal",
+          "full-path": "/Common/internal",
+          "tag": 200,
+          "interfaces": [
+            "1.2"
+          ]
+        }
+      },
+      {
+        "kind": "net self",
+        "full-path": "/Common/198.51.100.5",
+        "fields": {
+          "name": "198.51.100.5",
+          "full-path": "/Common/198.51.100.5",
+          "address": "198.51.100.5/24",
+          "vlan": "/Common/external",
+          "traffic-group": "/Common/traffic-group-1",
+          "allow-service": [
+            "none"
+          ]
+        }
+      },
+      {
+        "kind": "net self",
+        "full-path": "/Common/10.1.0.5",
+        "fields": {
+          "name": "10.1.0.5",
+          "full-path": "/Common/10.1.0.5",
+          "address": "10.1.0.5/24",
+          "vlan": "/Common/internal",
+          "traffic-group": "/Common/traffic-group-1",
+          "allow-service": [
+            "all"
+          ]
+        }
+      },
+      {
+        "kind": "net self",
+        "full-path": "/Common/10.2.0.5",
+        "fields": {
+          "name": "10.2.0.5",
+          "full-path": "/Common/10.2.0.5",
+          "address": "10.2.0.5/24",
+          "vlan": "/Common/internal",
+          "traffic-group": "/Common/traffic-group-1",
+          "allow-service": [
+            "default"
+          ]
+        }
+      }
+    ],
+    "for_f5_query/sysadmin/lab_platform.conf": [
+      {
+        "kind": "ltm profile",
+        "full-path": "/Common/app_clientssl",
+        "fields": {
+          "name": "app_clientssl",
+          "full-path": "/Common/app_clientssl",
+          "type": "ProfileType.CLIENT_SSL",
+          "defaults-from": "/Common/clientssl",
+          "cert": "/Common/app.example.test.crt",
+          "key": "/Common/app.example.test.key"
+        }
+      },
+      {
+        "kind": "net route",
+        "full-path": "/Common/mgmt_default",
+        "fields": {
+          "name": "mgmt_default",
+          "full-path": "/Common/mgmt_default",
+          "network": "198.18.0.0/15",
+          "interface": "/Common/mgmt"
+        }
+      },
+      {
+        "kind": "net vlan",
+        "full-path": "/Common/mgmt",
+        "fields": {
+          "name": "mgmt",
+          "full-path": "/Common/mgmt",
+          "tag": 10,
+          "interfaces": [
+            "1.1"
+          ],
+          "mtu": "9198"
+        }
+      },
+      {
+        "kind": "net port-list",
+        "full-path": "/Common/web-ports",
+        "fields": {
+          "name": "web-ports",
+          "full-path": "/Common/web-ports",
+          "ports": [
+            "80",
+            "443",
+            "8443"
+          ],
+          "description": "public web service ports"
+        }
+      },
+      {
+        "kind": "net interface",
+        "full-path": "1.1",
+        "fields": {
+          "bundle": "not-supported",
+          "lldp-admin": "txonly",
+          "mtu": "9198",
+          "media-active": "10000SR-FD"
+        }
+      },
+      {
+        "kind": "net interface",
+        "full-path": "1.2",
+        "fields": {
+          "name": "1.2",
+          "full-path": "1.2",
+          "bundle": "not-supported",
+          "lldp-admin": "txonly",
+          "mtu": "9198",
+          "media-active": "10000SR-FD"
+        }
+      },
+      {
+        "kind": "net dns-resolver",
+        "full-path": "/Common/lab-resolver",
+        "fields": {
+          "name": "lab-resolver",
+          "full-path": "/Common/lab-resolver",
+          "route-domain": "/Common/0",
+          "forward-zones": [
+            "example.test"
+          ]
+        }
+      },
+      {
+        "kind": "net tunnels tunnel",
+        "full-path": "/Common/http-tunnel",
+        "fields": {
+          "name": "http-tunnel",
+          "full-path": "/Common/http-tunnel",
+          "profile": "/Common/tcp-forward",
+          "description": "http proxy tunnel"
+        }
+      },
+      {
+        "kind": "net stp",
+        "full-path": "/Common/cist",
+        "fields": {
+          "name": "cist",
+          "full-path": "/Common/cist",
+          "interfaces": [
+            "1.1",
+            "1.2"
+          ],
+          "mode": "passthru"
+        }
+      },
+      {
+        "kind": "sys dns",
+        "full-path": "",
+        "fields": {
+          "name-servers": [
+            "10.1.0.53",
+            "10.1.0.54"
+          ],
+          "search": [
+            "example.test"
+          ]
+        }
+      },
+      {
+        "kind": "sys ntp",
+        "full-path": "",
+        "fields": {
+          "servers": [
+            "time1.example.test",
+            "time2.example.test"
+          ],
+          "timezone": "UTC"
+        }
+      },
+      {
+        "kind": "sys snmp",
+        "full-path": "",
+        "fields": {
+          "agent-addresses": [
+            "tcp6:161",
+            "udp6:161"
+          ],
+          "sys-contact": "netops@example.test",
+          "sys-location": "lab rack 3"
+        }
+      },
+      {
+        "kind": "sys global-settings",
+        "full-path": "",
+        "fields": {
+          "hostname": "lab-a.example.test",
+          "gui-setup": "disabled",
+          "mgmt-dhcp": "disabled"
+        }
+      },
+      {
+        "kind": "sys provision",
+        "full-path": "ltm",
+        "fields": {
+          "name": "ltm",
+          "full-path": "ltm",
+          "level": "nominal"
+        }
+      },
+      {
+        "kind": "sys provision",
+        "full-path": "apm",
+        "fields": {
+          "name": "apm",
+          "full-path": "apm",
+          "level": "minimum"
+        }
+      },
+      {
+        "kind": "sys folder",
+        "full-path": "/Common",
+        "fields": {
+          "name": "Common",
+          "full-path": "/Common",
+          "device-group": "/Common/lab-failover",
+          "traffic-group": "/Common/traffic-group-1"
+        }
+      },
+      {
+        "kind": "sys file ssl-cert",
+        "full-path": "/Common/app.example.test.crt",
+        "fields": {
+          "name": "app.example.test.crt",
+          "full-path": "/Common/app.example.test.crt",
+          "source-path": "file:///config/ssl/ssl.crt/app.example.test.crt",
+          "cache-path": "/config/filestore/files_d/Common_d/certificate_d/:Common:app.example.test.crt_1",
+          "issuer": "\"CN=Example Issuing CA,O=Example,C=AU\"",
+          "subject": "\"CN=app.example.test,O=Example,C=AU\"",
+          "subject-alternative-name": "\"DNS:app.example.test, DNS:www.example.test\"",
+          "expiration-string": "\"Jun  4 12:00:00 2026 GMT\"",
+          "expiration-date": "1780574400",
+          "fingerprint": "SHA256/3F:8A:1C:44:9B:02:D7:6E:15:A0:BB:73:C9:2E:50:81:D4:6F:AA:37:12:8E:C5:90:64:1B:E8:2D:79:F3:06:55",
+          "serial-number": "4886718345",
+          "version": "3",
+          "key-type": "rsa-public",
+          "certificate-key-size": "2048"
+        }
+      },
+      {
+        "kind": "sys file ssl-cert",
+        "full-path": "/Common/legacy.example.test.crt",
+        "fields": {
+          "name": "legacy.example.test.crt",
+          "full-path": "/Common/legacy.example.test.crt",
+          "source-path": "file:///config/ssl/ssl.crt/legacy.example.test.crt",
+          "cache-path": "/config/filestore/files_d/Common_d/certificate_d/:Common:legacy.example.test.crt_1",
+          "issuer": "\"CN=Example Issuing CA,O=Example,C=AU\"",
+          "subject": "\"CN=legacy.example.test,O=Example,C=AU\"",
+          "expiration-string": "\"Jan  1 00:00:00 2025 GMT\"",
+          "expiration-date": "1735689600",
+          "fingerprint": "SHA256/C1:07:52:E9:38:4D:6B:AA:90:11:F5:23:87:CE:44:1D:69:B2:30:5C:78:E1:9F:02:A6:3B:D8:41:56:70:2C:93",
+          "serial-number": "4886718346",
+          "version": "3",
+          "key-type": "rsa-public",
+          "certificate-key-size": "1024"
+        }
+      },
+      {
+        "kind": "sys file ssl-key",
+        "full-path": "/Common/app.example.test.key",
+        "fields": {
+          "name": "app.example.test.key",
+          "full-path": "/Common/app.example.test.key",
+          "source-path": "file:///config/ssl/ssl.key/app.example.test.key",
+          "key-size": "2048",
+          "key-type": "rsa-private",
+          "security-type": "normal"
+        }
+      },
+      {
+        "kind": "sys management-route",
+        "full-path": "/Common/default",
+        "fields": {
+          "name": "default",
+          "full-path": "/Common/default",
+          "network": "default",
+          "gateway": "192.0.2.1"
+        }
+      },
+      {
+        "kind": "cm cert",
+        "full-path": "/Common/dtdi.crt",
+        "fields": {
+          "name": "dtdi.crt",
+          "full-path": "/Common/dtdi.crt",
+          "issuer": "\"CN=lab-a.example.test\"",
+          "subject": "\"CN=lab-a.example.test\"",
+          "expiration-string": "\"Aug 12 09:31:00 2033 GMT\"",
+          "fingerprint": "SHA256/5B:22:AE:70:31:C4:98:6D:0F:E3:14:87:BA:59:2D:76:40:98:C3:1E:A5:72:66:0B:D9:34:EF:81:47:5A:12:B0",
+          "key-type": "rsa-public",
+          "certificate-key-size": "2048"
+        }
+      },
+      {
+        "kind": "cm key",
+        "full-path": "/Common/dtdi.key",
+        "fields": {
+          "name": "dtdi.key",
+          "full-path": "/Common/dtdi.key",
+          "key-size": "2048",
+          "key-type": "rsa-private",
+          "security-type": "normal"
+        }
+      },
+      {
+        "kind": "cm device",
+        "full-path": "/Common/lab-a",
+        "fields": {
+          "name": "lab-a",
+          "full-path": "/Common/lab-a",
+          "hostname": "lab-a.example.test",
+          "management-ip": "192.0.2.11",
+          "self-device": "true",
+          "base-mac": "00:23:e9:00:0a:01",
+          "build": "0.0.4",
+          "edition": "\"Point Release 1\"",
+          "version": "17.1.1",
+          "product": "BIG-IP",
+          "chassis-id": "f5-lab-a",
+          "marketing-name": "\"BIG-IP Virtual Edition\"",
+          "time-zone": "UTC",
+          "cert": "/Common/dtdi.crt",
+          "key": "/Common/dtdi.key"
+        }
+      },
+      {
+        "kind": "cm device",
+        "full-path": "/Common/lab-b",
+        "fields": {
+          "name": "lab-b",
+          "full-path": "/Common/lab-b",
+          "hostname": "lab-b.example.test",
+          "management-ip": "192.0.2.12",
+          "base-mac": "00:23:e9:00:0a:02",
+          "build": "0.0.4",
+          "edition": "\"Point Release 1\"",
+          "version": "17.1.1",
+          "product": "BIG-IP",
+          "chassis-id": "f5-lab-b",
+          "marketing-name": "\"BIG-IP Virtual Edition\"",
+          "time-zone": "UTC"
+        }
+      },
+      {
+        "kind": "cm device-group",
+        "full-path": "/Common/lab-failover",
+        "fields": {
+          "name": "lab-failover",
+          "full-path": "/Common/lab-failover",
+          "type": "sync-failover",
+          "devices": [
+            "/Common/lab-a",
+            "/Common/lab-b"
+          ],
+          "auto-sync": "enabled",
+          "network-failover": "enabled"
+        }
+      },
+      {
+        "kind": "cm traffic-group",
+        "full-path": "/Common/traffic-group-1",
+        "fields": {
+          "name": "traffic-group-1",
+          "full-path": "/Common/traffic-group-1",
+          "unit-id": "1",
+          "default-device": "/Common/lab-a",
+          "ha-load-factor": "1",
+          "ha-order": [
+            "/Common/lab-a",
+            "/Common/lab-b"
+          ],
+          "ha-group": "/Common/lab-ha"
+        }
+      },
+      {
+        "kind": "cm trust-domain",
+        "full-path": "/Common/Root",
+        "fields": {
+          "name": "Root",
+          "full-path": "/Common/Root",
+          "ca-cert": "/Common/dtdi.crt",
+          "ca-key": "/Common/dtdi.key",
+          "ca-devices": [
+            "/Common/lab-a",
+            "/Common/lab-b"
+          ],
+          "status": "standalone",
+          "trust-group": "/Common/device_trust_group"
+        }
+      },
+      {
+        "kind": "cm ha-group",
+        "full-path": "/Common/lab-ha",
+        "fields": {
+          "name": "lab-ha",
+          "full-path": "/Common/lab-ha",
+          "enabled-state": "enabled",
+          "active-bonus": "10",
+          "pools": [
+            "/Common/web_pool"
+          ]
+        }
+      }
+    ],
+    "for_f5_query/multitier/tier1-ltm-ha.conf": [
+      {
+        "kind": "ltm virtual",
+        "full-path": "/Common/t1_ingress_vs",
+        "fields": {
+          "name": "t1_ingress_vs",
+          "full-path": "/Common/t1_ingress_vs",
+          "destination": "/Common/10.1.0.10:443",
+          "pool": "/Common/t2_fanout_pool",
+          "profiles": [
+            "/Common/tcp { }",
+            "/Common/http { }",
+            "/Common/clientssl { context clientside }",
+            "/Common/serverssl { context serverside }"
+          ],
+          "ip-protocol": "tcp"
+        }
+      },
+      {
+        "kind": "ltm pool",
+        "full-path": "/Common/t2_fanout_pool",
+        "fields": {
+          "name": "t2_fanout_pool",
+          "full-path": "/Common/t2_fanout_pool",
+          "monitor": "/Common/tcp",
+          "load-balancing-mode": "least-connections-member",
+          "members": [
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c01_vip:443",
+              "fields": {
+                "name": "/Common/t2_c01_vip:443",
+                "address": "10.2.0.10%101",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c02_vip:443",
+              "fields": {
+                "name": "/Common/t2_c02_vip:443",
+                "address": "10.2.0.10%102",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c03_vip:443",
+              "fields": {
+                "name": "/Common/t2_c03_vip:443",
+                "address": "10.2.0.10%103",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c04_vip:443",
+              "fields": {
+                "name": "/Common/t2_c04_vip:443",
+                "address": "10.2.0.10%104",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c05_vip:443",
+              "fields": {
+                "name": "/Common/t2_c05_vip:443",
+                "address": "10.2.0.10%105",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c06_vip:443",
+              "fields": {
+                "name": "/Common/t2_c06_vip:443",
+                "address": "10.2.0.10%106",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c07_vip:443",
+              "fields": {
+                "name": "/Common/t2_c07_vip:443",
+                "address": "10.2.0.10%107",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c08_vip:443",
+              "fields": {
+                "name": "/Common/t2_c08_vip:443",
+                "address": "10.2.0.10%108",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c09_vip:443",
+              "fields": {
+                "name": "/Common/t2_c09_vip:443",
+                "address": "10.2.0.10%109",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c10_vip:443",
+              "fields": {
+                "name": "/Common/t2_c10_vip:443",
+                "address": "10.2.0.10%110",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c11_vip:443",
+              "fields": {
+                "name": "/Common/t2_c11_vip:443",
+                "address": "10.2.0.10%111",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            },
+            {
+              "kind": "ltm pool-member",
+              "full-path": "/Common/t2_c12_vip:443",
+              "fields": {
+                "name": "/Common/t2_c12_vip:443",
+                "address": "10.2.0.10%112",
+                "port": 0,
+                "monitor": "",
+                "description": "",
+                "state": "",
+                "ratio": "",
+                "priority-group": "",
+                "connection-limit": "",
+                "rate-limit": ""
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c01_vip",
+        "fields": {
+          "name": "t2_c01_vip",
+          "full-path": "/Common/t2_c01_vip",
+          "address": "10.2.0.10%101"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c02_vip",
+        "fields": {
+          "name": "t2_c02_vip",
+          "full-path": "/Common/t2_c02_vip",
+          "address": "10.2.0.10%102"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c03_vip",
+        "fields": {
+          "name": "t2_c03_vip",
+          "full-path": "/Common/t2_c03_vip",
+          "address": "10.2.0.10%103"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c04_vip",
+        "fields": {
+          "name": "t2_c04_vip",
+          "full-path": "/Common/t2_c04_vip",
+          "address": "10.2.0.10%104"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c05_vip",
+        "fields": {
+          "name": "t2_c05_vip",
+          "full-path": "/Common/t2_c05_vip",
+          "address": "10.2.0.10%105"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c06_vip",
+        "fields": {
+          "name": "t2_c06_vip",
+          "full-path": "/Common/t2_c06_vip",
+          "address": "10.2.0.10%106"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c07_vip",
+        "fields": {
+          "name": "t2_c07_vip",
+          "full-path": "/Common/t2_c07_vip",
+          "address": "10.2.0.10%107"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c08_vip",
+        "fields": {
+          "name": "t2_c08_vip",
+          "full-path": "/Common/t2_c08_vip",
+          "address": "10.2.0.10%108"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c09_vip",
+        "fields": {
+          "name": "t2_c09_vip",
+          "full-path": "/Common/t2_c09_vip",
+          "address": "10.2.0.10%109"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c10_vip",
+        "fields": {
+          "name": "t2_c10_vip",
+          "full-path": "/Common/t2_c10_vip",
+          "address": "10.2.0.10%110"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c11_vip",
+        "fields": {
+          "name": "t2_c11_vip",
+          "full-path": "/Common/t2_c11_vip",
+          "address": "10.2.0.10%111"
+        }
+      },
+      {
+        "kind": "ltm node",
+        "full-path": "/Common/t2_c12_vip",
+        "fields": {
+          "name": "t2_c12_vip",
+          "full-path": "/Common/t2_c12_vip",
+          "address": "10.2.0.10%112"
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c01",
+        "fields": {
+          "name": "to_t2_c01",
+          "full-path": "/Common/to_t2_c01",
+          "id": 101
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c02",
+        "fields": {
+          "name": "to_t2_c02",
+          "full-path": "/Common/to_t2_c02",
+          "id": 102
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c03",
+        "fields": {
+          "name": "to_t2_c03",
+          "full-path": "/Common/to_t2_c03",
+          "id": 103
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c04",
+        "fields": {
+          "name": "to_t2_c04",
+          "full-path": "/Common/to_t2_c04",
+          "id": 104
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c05",
+        "fields": {
+          "name": "to_t2_c05",
+          "full-path": "/Common/to_t2_c05",
+          "id": 105
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c06",
+        "fields": {
+          "name": "to_t2_c06",
+          "full-path": "/Common/to_t2_c06",
+          "id": 106
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c07",
+        "fields": {
+          "name": "to_t2_c07",
+          "full-path": "/Common/to_t2_c07",
+          "id": 107
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c08",
+        "fields": {
+          "name": "to_t2_c08",
+          "full-path": "/Common/to_t2_c08",
+          "id": 108
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c09",
+        "fields": {
+          "name": "to_t2_c09",
+          "full-path": "/Common/to_t2_c09",
+          "id": 109
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c10",
+        "fields": {
+          "name": "to_t2_c10",
+          "full-path": "/Common/to_t2_c10",
+          "id": 110
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c11",
+        "fields": {
+          "name": "to_t2_c11",
+          "full-path": "/Common/to_t2_c11",
+          "id": 111
+        }
+      },
+      {
+        "kind": "net route-domain",
+        "full-path": "/Common/to_t2_c12",
+        "fields": {
+          "name": "to_t2_c12",
+          "full-path": "/Common/to_t2_c12",
+          "id": 112
+        }
+      },
+      {
+        "kind": "cm device",
+        "full-path": "/Common/t1-a",
+        "fields": {
+          "name": "t1-a",
+          "full-path": "/Common/t1-a",
+          "hostname": "t1-a.example.test",
+          "management-ip": "192.0.2.11"
+        }
+      },
+      {
+        "kind": "cm device",
+        "full-path": "/Common/t1-b",
+        "fields": {
+          "name": "t1-b",
+          "full-path": "/Common/t1-b",
+          "hostname": "t1-b.example.test",
+          "management-ip": "192.0.2.12"
+        }
+      },
+      {
+        "kind": "cm device-group",
+        "full-path": "/Common/t1-failover",
+        "fields": {
+          "name": "t1-failover",
+          "full-path": "/Common/t1-failover",
+          "type": "sync-failover",
+          "devices": [
+            "/Common/t1-a",
+            "/Common/t1-b"
+          ],
+          "auto-sync": "enabled"
+        }
+      }
+    ]
+  }
+}

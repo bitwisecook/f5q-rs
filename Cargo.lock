@@ -1083,6 +1083,7 @@ name = "f5q-cli"
 version = "2.2.8"
 dependencies = [
  "anyhow",
+ "base64",
  "bigip-archive",
  "bigip-conf",
  "bigip-control",
@@ -1091,12 +1092,17 @@ dependencies = [
  "clap",
  "clap_complete",
  "f5q-query",
+ "flate2",
  "indexmap",
  "jiff",
  "regex",
  "rpassword",
+ "russh",
+ "russh-sftp",
+ "rustls",
  "serde",
  "serde_json",
+ "tar",
  "tcl-cli-support",
  "tcl-core-types",
  "tcl-dialect",
@@ -1105,6 +1111,7 @@ dependencies = [
  "tcl-lexer",
  "tcl-lsp-core",
  "tcl-registry",
+ "tokio",
 ]
 
 [[package]]

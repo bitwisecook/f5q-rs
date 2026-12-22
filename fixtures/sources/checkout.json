@@ -1,0 +1,375 @@
+{
+ "ltm/virtual": [
+  {
+   "kind": "tm:ltm:virtual:virtualstate",
+   "name": "checkout",
+   "partition": "Shop",
+   "fullPath": "/Shop/checkout",
+   "generation": 41,
+   "selfLink": "https://localhost/mgmt/tm/ltm/virtual/~Shop~checkout?ver=21.1.0",
+   "addressStatus": "yes",
+   "autoLasthop": "default",
+   "ipProtocol": "tcp",
+   "mask": "255.255.255.255",
+   "translateAddress": "enabled",
+   "destination": "/Shop/10.2.0.10%5:443",
+   "enabled": true,
+   "pool": "/Shop/blue",
+   "poolReference": {
+    "link": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue?ver=21.1.0"
+   },
+   "source": "0.0.0.0%5/0",
+   "vlansDisabled": true,
+   "rules": [
+    "/Shop/route"
+   ],
+   "rulesReference": [
+    {
+     "link": "https://localhost/mgmt/tm/ltm/rule/~Shop~route?ver=21.1.0"
+    }
+   ],
+   "policiesReference": {
+    "link": "https://localhost/mgmt/tm/ltm/virtual/~Shop~checkout/policies?ver=21.1.0",
+    "isSubcollection": true,
+    "items": [
+     {
+      "kind": "tm:ltm:virtual:policies:policiesstate",
+      "name": "paths",
+      "partition": "Shop",
+      "fullPath": "/Shop/paths",
+      "generation": 41
+     }
+    ]
+   },
+   "profilesReference": {
+    "link": "https://localhost/mgmt/tm/ltm/virtual/~Shop~checkout/profiles?ver=21.1.0",
+    "isSubcollection": true,
+    "items": [
+     {
+      "kind": "tm:ltm:virtual:profiles:profilesstate",
+      "name": "http",
+      "partition": "Common",
+      "fullPath": "/Common/http",
+      "generation": 41,
+      "context": "all",
+      "nameReference": {
+       "link": "https://localhost/mgmt/tm/ltm/profile/http/~Common~http?ver=21.1.0"
+      }
+     },
+     {
+      "kind": "tm:ltm:virtual:profiles:profilesstate",
+      "name": "tcp",
+      "partition": "Common",
+      "fullPath": "/Common/tcp",
+      "generation": 41,
+      "context": "all",
+      "nameReference": {
+       "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=21.1.0"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "kind": "tm:ltm:virtual:virtualstate",
+   "name": "checkout_v6",
+   "partition": "Shop",
+   "fullPath": "/Shop/checkout_v6",
+   "generation": 42,
+   "selfLink": "https://localhost/mgmt/tm/ltm/virtual/~Shop~checkout_v6?ver=21.1.0",
+   "addressStatus": "yes",
+   "autoLasthop": "default",
+   "ipProtocol": "tcp",
+   "mask": "255.255.255.255",
+   "translateAddress": "enabled",
+   "destination": "/Shop/2001:db8::20%5.443",
+   "disabled": true,
+   "pool": "/Shop/gone",
+   "source": "::%5/0",
+   "vlansEnabled": true,
+   "vlans": [
+    "/Common/external"
+   ],
+   "vlansReference": [
+    {
+     "link": "https://localhost/mgmt/tm/net/vlan/~Common~external?ver=21.1.0"
+    }
+   ],
+   "profilesReference": {
+    "link": "https://localhost/mgmt/tm/ltm/virtual/~Shop~checkout_v6/profiles?ver=21.1.0",
+    "isSubcollection": true
+   }
+  },
+  {
+   "kind": "tm:ltm:virtual:virtualstate",
+   "name": "idle",
+   "partition": "Shop",
+   "fullPath": "/Shop/idle",
+   "generation": 43,
+   "selfLink": "https://localhost/mgmt/tm/ltm/virtual/~Shop~idle?ver=21.1.0",
+   "addressStatus": "yes",
+   "autoLasthop": "default",
+   "ipProtocol": "tcp",
+   "mask": "255.255.255.255",
+   "translateAddress": "enabled",
+   "destination": "/Shop/10.2.0.11%5:80",
+   "disabled": true,
+   "source": "0.0.0.0%5/0",
+   "vlansDisabled": true,
+   "profilesReference": {
+    "link": "https://localhost/mgmt/tm/ltm/virtual/~Shop~idle/profiles?ver=21.1.0",
+    "isSubcollection": true
+   }
+  }
+ ],
+ "ltm/pool": [
+  {
+   "kind": "tm:ltm:pool:poolstate",
+   "name": "blue",
+   "partition": "Shop",
+   "fullPath": "/Shop/blue",
+   "generation": 31,
+   "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue?ver=21.1.0",
+   "allowNat": "yes",
+   "loadBalancingMode": "least-connections-member",
+   "minActiveMembers": 0,
+   "membersReference": {
+    "link": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue/members?ver=21.1.0",
+    "isSubcollection": true,
+    "items": [
+     {
+      "kind": "tm:ltm:pool:members:membersstate",
+      "name": "web1:8443",
+      "partition": "Common",
+      "fullPath": "/Common/web1:8443",
+      "generation": 32,
+      "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue/members/~Common~web1:8443?ver=21.1.0",
+      "address": "10.3.29.10",
+      "connectionLimit": 0,
+      "dynamicRatio": 1,
+      "ephemeral": "false",
+      "fqdn": {
+       "autopopulate": "disabled"
+      },
+      "logging": "disabled",
+      "monitor": "default",
+      "priorityGroup": 10,
+      "rateLimit": "disabled",
+      "ratio": 2,
+      "session": "monitor-enabled",
+      "state": "up"
+     },
+     {
+      "kind": "tm:ltm:pool:members:membersstate",
+      "name": "web2:8443",
+      "partition": "Common",
+      "fullPath": "/Common/web2:8443",
+      "generation": 33,
+      "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue/members/~Common~web2:8443?ver=21.1.0",
+      "address": "10.3.29.11",
+      "connectionLimit": 0,
+      "dynamicRatio": 1,
+      "ephemeral": "false",
+      "fqdn": {
+       "autopopulate": "disabled"
+      },
+      "logging": "disabled",
+      "monitor": "default",
+      "priorityGroup": 0,
+      "rateLimit": "disabled",
+      "ratio": 1,
+      "session": "monitor-enabled",
+      "state": "up"
+     },
+     {
+      "kind": "tm:ltm:pool:members:membersstate",
+      "name": "2001:db8::99%5.8443",
+      "partition": "Shop",
+      "fullPath": "/Shop/2001:db8::99%5.8443",
+      "generation": 34,
+      "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~blue/members/~Shop~2001:db8::99%5.8443?ver=21.1.0",
+      "address": "2001:db8::99%5",
+      "connectionLimit": 0,
+      "dynamicRatio": 1,
+      "ephemeral": "false",
+      "fqdn": {
+       "autopopulate": "disabled"
+      },
+      "logging": "disabled",
+      "monitor": "default",
+      "priorityGroup": 0,
+      "rateLimit": "disabled",
+      "ratio": 1,
+      "session": "monitor-enabled",
+      "state": "up"
+     }
+    ]
+   },
+   "description": "Checkout \\\"blue\\\" (live\\?)",
+   "monitor": "min 1 of { /Common/checkout_http /Common/tcp }"
+  },
+  {
+   "kind": "tm:ltm:pool:poolstate",
+   "name": "green",
+   "partition": "Shop",
+   "fullPath": "/Shop/green",
+   "generation": 35,
+   "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~green?ver=21.1.0",
+   "allowNat": "yes",
+   "loadBalancingMode": "round-robin",
+   "minActiveMembers": 0,
+   "membersReference": {
+    "link": "https://localhost/mgmt/tm/ltm/pool/~Shop~green/members?ver=21.1.0",
+    "isSubcollection": true,
+    "items": [
+     {
+      "kind": "tm:ltm:pool:members:membersstate",
+      "name": "v6:8443",
+      "partition": "Shop",
+      "fullPath": "/Shop/v6:8443",
+      "generation": 36,
+      "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~green/members/~Shop~v6:8443?ver=21.1.0",
+      "address": "2001:db8::11%5",
+      "connectionLimit": 0,
+      "dynamicRatio": 1,
+      "ephemeral": "false",
+      "fqdn": {
+       "autopopulate": "disabled"
+      },
+      "logging": "disabled",
+      "monitor": "default",
+      "priorityGroup": 0,
+      "rateLimit": "disabled",
+      "ratio": 1,
+      "session": "monitor-enabled",
+      "state": "up"
+     }
+    ]
+   },
+   "monitor": "/Common/checkout_http and /Common/tcp"
+  },
+  {
+   "kind": "tm:ltm:pool:poolstate",
+   "name": "images",
+   "partition": "Shop",
+   "fullPath": "/Shop/images",
+   "generation": 37,
+   "selfLink": "https://localhost/mgmt/tm/ltm/pool/~Shop~images?ver=21.1.0",
+   "allowNat": "yes",
+   "loadBalancingMode": "round-robin",
+   "minActiveMembers": 0,
+   "membersReference": {
+    "link": "https://localhost/mgmt/tm/ltm/pool/~Shop~images/members?ver=21.1.0",
+    "isSubcollection": true
+   }
+  }
+ ],
+ "ltm/node": [
+  {
+   "kind": "tm:ltm:node:nodestate",
+   "name": "web1",
+   "partition": "Common",
+   "fullPath": "/Common/web1",
+   "generation": 21,
+   "selfLink": "https://localhost/mgmt/tm/ltm/node/~Common~web1?ver=21.1.0",
+   "address": "10.3.29.10",
+   "connectionLimit": 0,
+   "fqdn": {
+    "addressFamily": "ipv4"
+   },
+   "monitor": "default",
+   "ratio": 1,
+   "session": "user-enabled",
+   "state": "unchecked"
+  },
+  {
+   "kind": "tm:ltm:node:nodestate",
+   "name": "web2",
+   "partition": "Common",
+   "fullPath": "/Common/web2",
+   "generation": 22,
+   "selfLink": "https://localhost/mgmt/tm/ltm/node/~Common~web2?ver=21.1.0",
+   "address": "10.3.29.11",
+   "connectionLimit": 0,
+   "fqdn": {
+    "addressFamily": "ipv4"
+   },
+   "monitor": "/Common/icmp",
+   "ratio": 1,
+   "session": "user-enabled",
+   "state": "unchecked",
+   "description": "second \\\"spare\\\" server"
+  },
+  {
+   "kind": "tm:ltm:node:nodestate",
+   "name": "v6",
+   "partition": "Shop",
+   "fullPath": "/Shop/v6",
+   "generation": 23,
+   "selfLink": "https://localhost/mgmt/tm/ltm/node/~Shop~v6?ver=21.1.0",
+   "address": "2001:db8::11%5",
+   "connectionLimit": 0,
+   "fqdn": {
+    "addressFamily": "ipv4"
+   },
+   "monitor": "default",
+   "ratio": 1,
+   "session": "user-enabled",
+   "state": "unchecked"
+  }
+ ],
+ "ltm/rule": [
+  {
+   "kind": "tm:ltm:rule:rulestate",
+   "name": "route",
+   "partition": "Shop",
+   "fullPath": "/Shop/route",
+   "generation": 24,
+   "selfLink": "https://localhost/mgmt/tm/ltm/rule/~Shop~route?ver=21.1.0",
+   "apiAnonymous": "when HTTP_REQUEST {\n    if { [HTTP::path] starts_with \"/new\" } {\n        pool green\n    }\n}"
+  }
+ ],
+ "ltm/monitor/http": [
+  {
+   "kind": "tm:ltm:monitor:http:httpstate",
+   "name": "checkout_http",
+   "partition": "Common",
+   "fullPath": "/Common/checkout_http",
+   "generation": 11,
+   "selfLink": "https://localhost/mgmt/tm/ltm/monitor/http/~Common~checkout_http?ver=21.1.0",
+   "defaultsFrom": "/Common/http",
+   "interval": 5
+  },
+  {
+   "kind": "tm:ltm:monitor:http:httpstate",
+   "name": "http",
+   "partition": "Common",
+   "fullPath": "/Common/http",
+   "generation": 1,
+   "selfLink": "https://localhost/mgmt/tm/ltm/monitor/http/~Common~http?ver=21.1.0",
+   "interval": 5
+  }
+ ],
+ "ltm/monitor/icmp": [
+  {
+   "kind": "tm:ltm:monitor:icmp:icmpstate",
+   "name": "icmp",
+   "partition": "Common",
+   "fullPath": "/Common/icmp",
+   "generation": 1,
+   "selfLink": "https://localhost/mgmt/tm/ltm/monitor/icmp/~Common~icmp?ver=21.1.0",
+   "interval": 5
+  }
+ ],
+ "ltm/monitor/tcp": [
+  {
+   "kind": "tm:ltm:monitor:tcp:tcpstate",
+   "name": "tcp",
+   "partition": "Common",
+   "fullPath": "/Common/tcp",
+   "generation": 1,
+   "selfLink": "https://localhost/mgmt/tm/ltm/monitor/tcp/~Common~tcp?ver=21.1.0",
+   "interval": 5
+  }
+ ]
+}
