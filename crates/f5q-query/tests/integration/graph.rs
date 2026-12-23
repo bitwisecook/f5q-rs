@@ -271,3 +271,36 @@ fn rule_refs_span_merged_sources() {
         "the pool named by the rule resolves across sources: {out}"
     );
 }
+
+/// `tmsh list` and text written by hand have names without a folder.
+#[test]
+fn a_name_without_a_folder_is_a_link_in_each_field() {
+    let conf = |folder: &str| {
+        format!(
+            "ltm persistence cookie /Common/ck {{ }}\nltm persistence source-addr /Common/sa {{ }}\n\
+             ltm policy /Common/pol {{ }}\nltm pool /Common/p {{ }}\nltm profile tcp /Common/base {{ }}\n\
+             ltm profile tcp /Common/t {{\n    defaults-from {folder}base\n}}\nltm rule /Common/r {{ }}\n\
+             ltm snatpool /Common/s {{ }}\nltm profile http /Common/unused {{ }}\n\
+             ltm virtual /Common/v {{\n    destination {folder}192.0.2.1:443\n    \
+             fallback-persistence {folder}sa\n    persist {{\n        {folder}ck {{\n            default yes\n        }}\n    }}\n    \
+             policies {{\n        {folder}pol {{ }}\n    }}\n    pool {folder}p\n    \
+             profiles {{\n        {folder}t {{\n            context clientside\n        }}\n    }}\n    \
+             rules {{\n        {folder}r\n    }}\n    \
+             source-address-translation {{\n        pool {folder}s\n        type snat\n    }}\n}}\n"
+        )
+    };
+    let answers = |text: String| {
+        let queries = [
+            ".ltm.virtual[] | refs(.)",
+            ".ltm.profile[] | referenced_by(.)",
+        ];
+        queries.map(|query| {
+            let mut ctx = EvalContext::new(Root::bigip("bigip.conf", text.clone(), "Common"));
+            let values = evaluate(&parse_query(query).unwrap(), &mut ctx).unwrap();
+            render(&values, "raw").unwrap()
+        })
+    };
+    let full = answers(conf("/Common/"));
+    assert_eq!(full[0].split_whitespace().count(), 7, "{}", full[0]);
+    assert_eq!(answers(conf("")), full);
+}

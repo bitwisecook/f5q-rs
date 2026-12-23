@@ -14,7 +14,7 @@ use bigip_conf::graph::{registry_kind, top};
 use bigip_conf_tree::objects::{analyse_code, read_objects};
 use bigip_conf_tree::{ltm, tmsh};
 use bigip_object::{Coverage, Input, Object, Schema, Via, View};
-use tcl_registry::bigip::reference_targets;
+use tcl_registry::bigip::{reference_edges_from, reference_targets};
 
 use crate::facts::{kebab, native_inputs};
 use crate::projection::MODULE_NAMES;
@@ -87,6 +87,7 @@ pub fn read_view(sources: &[TextSource<'_>]) -> (View, Vec<String>) {
 fn read_sources(sources: &[GraphSource<'_>]) -> (View, Vec<String>) {
     let schema = ltm::schema();
     let mut inputs = Vec::new();
+    let mut folders = Vec::new();
     let mut complete = true;
     for source in sources {
         let source = match source {
@@ -94,6 +95,7 @@ fn read_sources(sources: &[GraphSource<'_>]) -> (View, Vec<String>) {
             GraphSource::Device(view) => {
                 let mut read = native_inputs(view);
                 analyse_code(&mut read);
+                folders.resize(folders.len() + read.len(), String::new());
                 inputs.extend(read);
                 complete = false;
                 continue;
@@ -102,7 +104,14 @@ fn read_sources(sources: &[GraphSource<'_>]) -> (View, Vec<String>) {
         let folder = format!("/{}", source.partition.trim_matches('/'));
         let read = read_objects(source.text, &folder, &schema).in_file(source.uri);
         complete &= read.complete;
+        folders.resize(folders.len() + read.inputs.len(), folder);
         inputs.extend(read.inputs);
+    }
+    let known = kinds_by_name(&inputs);
+    for (input, folder) in inputs.iter_mut().zip(&folders) {
+        if !folder.is_empty() {
+            complete_names(input, folder, &known);
+        }
     }
     let mut repeated = Vec::new();
     let inputs = distinct(inputs, &mut repeated);
@@ -113,6 +122,41 @@ fn read_sources(sources: &[GraphSource<'_>]) -> (View, Vec<String>) {
     };
     let view = build(&schema, coverage, inputs);
     (view, repeated)
+}
+
+fn kinds_by_name(inputs: &[Input]) -> HashMap<String, Vec<&'static str>> {
+    let mut known: HashMap<_, Vec<_>> = HashMap::new();
+    for input in inputs {
+        if let (Some(name), Some(kind)) = (&input.name, registry_kind(&input.kind)) {
+            known.entry(name.to_string()).or_default().push(kind);
+        }
+    }
+    known
+}
+
+/// Adds the full name of each object that a field names without its folder. The
+/// view finds only full names in a field that its schema does not have. The
+/// registry tells which kinds such a field can name.
+fn complete_names(input: &mut Input, folder: &str, known: &HashMap<String, Vec<&'static str>>) {
+    let owner = registry_kind(&input.kind).unwrap_or_default();
+    for (field, texts) in &mut input.lists {
+        let targets: Vec<_> = reference_edges_from(owner)
+            .filter(|edge| edge.property == &**field || edge.section == Some(&**field))
+            .flat_map(|edge| edge.to_kinds)
+            .collect();
+        let is_target = |name: &String| {
+            let kinds = known.get(name).into_iter().flatten();
+            kinds.into_iter().any(|kind| targets.contains(&kind))
+        };
+        let names: Vec<_> = texts
+            .iter()
+            .flat_map(|text| text.split(|c: char| c.is_whitespace() || "{}\"".contains(c)))
+            .filter(|word| !word.is_empty() && !word.starts_with('/'))
+            .map(|word| format!("{}/{word}", folder.trim_end_matches('/')))
+            .filter(is_target)
+            .collect();
+        texts.extend(names.into_iter().map(Into::into));
+    }
 }
 
 fn build(schema: &Schema, coverage: Coverage, inputs: Vec<Input>) -> View {
