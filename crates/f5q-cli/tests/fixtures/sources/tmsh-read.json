@@ -186,7 +186,8 @@
       "description"
     ],
     "observed": {
-      "state": "unknown"
+      "exit": 2,
+      "error": "error: tmsh-read cannot read description of ltm pool. Use a query of tmsh://HOST."
     }
   },
   {
