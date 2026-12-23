@@ -56,9 +56,8 @@ separate top-level binary from the `tcl` binary. It is a pure-Rust,
    resource addressing, transaction protocol and checked object updates.
    The CLI's `remote/` modules provide credential resolution with XDG
    config, command payload shaping and the in-process SSH transport
-   (`russh` and `russh-sftp`). With `--transport auto`, fetch attempts SSH
-   when the initial REST connection cannot be established. An acknowledged
-   UCS save keeps the remainder of that fetch on REST.
+   (`russh` and `russh-sftp`). With `--transport auto`, fetch uses SSH only
+   when the REST port does not answer.
    [Shared REST workspace sync](bigip-rest-workspace-sync.md)
 
 ## Verb taxonomy
