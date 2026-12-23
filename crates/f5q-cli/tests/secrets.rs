@@ -254,3 +254,52 @@ fn bad_key_errors() {
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("f5mku"), "stderr: {}", r.stderr);
 }
+
+/// The clear secrets, the map and the restored text are for their owner only.
+#[cfg(unix)]
+#[test]
+fn files_with_secrets_are_private_and_streams_still_work() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir = ScratchDir::new();
+    let text = |path: PathBuf| path.to_str().unwrap().to_owned();
+    let input = text(dir.write("in.conf", "ltm node /Common/n {\n    address 8.8.8.8\n}\n"));
+    // An old file is open to other users, and one output is a link to a file.
+    let clear = text(dir.write("clear.conf", "old"));
+    let target = dir.write("target.conf", "old");
+    let back = text(dir.join("back.conf"));
+    symlink(&target, &back).unwrap();
+    let (map, redacted) = (text(dir.join("map.toml")), text(dir.join("redacted.conf")));
+    let ok = |args: &[&str]| {
+        let run = run(args, &[("F5MKU", KEY)]);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run.stdout
+    };
+    ok(&["decrypt-secrets", &input, "-o", &clear]);
+    ok(&["redact", &input, "-o", &redacted, "--map-file", &map]);
+    ok(&["unredact", &map, &redacted, "-o", &back]);
+    for path in [&clear, &map, &back] {
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{path}");
+    }
+    assert!(std::fs::symlink_metadata(&back).unwrap().is_symlink());
+    let restored = std::fs::read_to_string(&target).unwrap();
+    assert!(restored.contains("8.8.8.8"), "{restored}");
+
+    let shown = ok(&["decrypt-secrets", &input, "-o", "/dev/stdout"]);
+    assert!(shown.contains("8.8.8.8"), "{shown}");
+    let pipe = text(dir.join("pipe"));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let reader = std::thread::spawn({
+        let pipe = pipe.clone();
+        move || std::fs::read_to_string(pipe).unwrap()
+    });
+    ok(&["unredact", &map, &redacted, "-o", &pipe]);
+    assert_eq!(reader.join().unwrap(), restored);
+}

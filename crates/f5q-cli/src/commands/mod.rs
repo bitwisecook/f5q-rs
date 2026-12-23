@@ -42,6 +42,8 @@ pub mod merge;
 #[cfg(feature = "cli")]
 pub mod pcap_remap;
 #[cfg(feature = "cli")]
+mod private;
+#[cfg(feature = "cli")]
 pub mod profile;
 #[cfg(feature = "cli")]
 pub mod pull;

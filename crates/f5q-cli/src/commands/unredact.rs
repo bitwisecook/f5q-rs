@@ -67,7 +67,7 @@ pub fn run_unredact(
         "",
     );
     if let Some(o) = output {
-        std::fs::write(o, &out)?;
+        super::private::write(o, out.as_bytes())?;
     } else {
         print!("{out}");
     }

@@ -165,7 +165,7 @@ pub fn run_secrets(
         &source,
     );
     if let Some(out) = output {
-        std::fs::write(out, rendered)?;
+        super::private::write(out, rendered.as_bytes())?;
     } else {
         print!("{rendered}");
     }

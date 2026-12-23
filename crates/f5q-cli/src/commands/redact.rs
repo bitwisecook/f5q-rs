@@ -150,7 +150,7 @@ pub fn run_redact(
         if let Some(parent) = mp.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(mp, rm.to_toml())?;
+        super::private::write(mp, rm.to_toml().as_bytes())?;
     }
 
     let map_suffix = map_path
