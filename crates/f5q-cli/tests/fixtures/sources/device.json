@@ -649,7 +649,7 @@
           }
         }
       ],
-      "stderr": "warning: 127.0.0.1: cannot read ltm data-group external, ltm data-group internal, ltm persistence cookie and 11 more"
+      "stderr": "warning: 127.0.0.1: the device does not have ltm data-group external, ltm data-group internal, ltm persistence cookie, ltm persistence dest-addr, ltm persistence global-settings, ltm persistence hash, ltm persistence host, ltm persistence mcp, ltm persistence msrdp, ltm persistence persist-records, ltm persistence sip, ltm persistence source-addr, ltm persistence ssl\nwarning: 127.0.0.1: the answer can be incomplete, with objects or links missing: cannot read ltm persistence universal"
     },
     "tmsh": [
       {
@@ -905,7 +905,7 @@
           }
         }
       ],
-      "stderr": "warning: 127.0.0.1: cannot read ltm monitor arp, ltm monitor diameter, ltm monitor dns and 36 more"
+      "stderr": "warning: 127.0.0.1: the device does not have ltm monitor arp, ltm monitor diameter, ltm monitor dns, ltm monitor external, ltm monitor firepass, ltm monitor ftp, ltm monitor gateway-icmp, ltm monitor http2, ltm monitor https, ltm monitor imap, ltm monitor inband, ltm monitor ldap, ltm monitor module-score, ltm monitor mqtt, ltm monitor mssql, ltm monitor mysql, ltm monitor nntp, ltm monitor none, ltm monitor oracle, ltm monitor pop3, ltm monitor postgresql, ltm monitor radius, ltm monitor radius-accounting, ltm monitor real-server, ltm monitor rpc, ltm monitor sasp, ltm monitor scripted, ltm monitor sip, ltm monitor smb, ltm monitor smtp, ltm monitor snmp-dca, ltm monitor snmp-dca-base, ltm monitor soap, ltm monitor tcp-echo, ltm monitor tcp-half-open, ltm monitor udp, ltm monitor virtual-location, ltm monitor wap, ltm monitor wmi"
     },
     "tmsh": [
       {
@@ -971,7 +971,7 @@
     "rest": {
       "exit": 0,
       "output": [],
-      "stderr": "warning: 127.0.0.1: cannot read ltm policy"
+      "stderr": "warning: 127.0.0.1: the device does not have ltm policy"
     },
     "tmsh": [
       {
@@ -1025,7 +1025,7 @@
     "rest": {
       "exit": 0,
       "output": [],
-      "stderr": "warning: 127.0.0.1: cannot read net vlan"
+      "stderr": "warning: 127.0.0.1: the device does not have net vlan"
     },
     "tmsh": [
       {

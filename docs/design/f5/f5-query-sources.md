@@ -92,7 +92,14 @@ The catalogue describes some list fields as text. The adaptor gives the JSON of 
 A kind without a name, such as `sys dns`, has one object with an empty name.
 ### Kinds that a device refuses
 
-A device can refuse one kind, for example with a server error or because of the role of the user. A query that names the kind ends with exit 2. A kind that a walk of the links can end at, such as those of `refs(.)` or `.ltm.rule[].refs`, gives a warning. This also applies to one member of a family, such as `ltm persistence`. A login that fails, or a device that stops answering, ends every query.
+F5Q separates two cases and names every kind of each in a warning:
+
+- **The device does not have the kind**, because of its version or its modules. REST answers 404, or tmsh reports a syntax error. The answer is complete, with exit 0.
+- **The kind was not read**, for example because of a server error or the role of the user. If the query names the kind, it ends with exit 2. If a walk of the links can end there, as for `refs(.)` or `.ltm.rule[].refs`, or if it is one member of a family such as `ltm persistence`, the query gives what it has. The warning then says that objects or links can be missing. With `--strict`, such a query ends with exit 2.
+
+A script that depends on a complete answer needs `--strict`. A login that fails, or a device that stops answering, ends every query.
+
+A path without `[]`, such as `.sys.dns`, names the container and reads nothing from the device. `.sys.dns[]` reads it. The members of a family are in one container: `.ltm["data-group"][]`, with no `internal` or `external` below it.
 
 ### Relative names
 

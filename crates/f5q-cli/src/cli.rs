@@ -408,7 +408,8 @@ pub enum Command {
         /// Like --table but with Unicode box-drawing borders.
         #[arg(long = "table-lineart", group = "query_output_mode")]
         table_lineart: bool,
-        /// Exit non-zero when a read-only query matched nothing.
+        /// Exit non-zero when a read-only query matched nothing, or when a
+        /// device did not give every kind that the query looks at.
         #[arg(long)]
         strict: bool,
         /// Opt the query in to live network probes (the ping / portping /

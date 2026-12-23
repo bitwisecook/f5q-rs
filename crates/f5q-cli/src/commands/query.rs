@@ -913,7 +913,12 @@ pub fn run_query_verb(
         return emit_mutation(&result, &path_for_uri, flags, format);
     }
 
-    emit_values(&result, n_sources, mode, render_opts, flags.strict)
+    let code = emit_values(&result, n_sources, mode, render_opts, flags.strict)?;
+    if flags.strict && devices.values().any(Live::incomplete) {
+        eprintln!("error: --strict: a kind was not read, so the answer can be incomplete");
+        return Ok(2);
+    }
+    Ok(code)
 }
 
 const READ_ONLY: &str = "a query cannot change a device, and rest:// or tmsh:// is one";

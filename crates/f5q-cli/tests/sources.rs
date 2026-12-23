@@ -208,6 +208,10 @@ fn tmsh_list(command: &str) -> Result<String, String> {
         return Ok("sys db security.configexport {\n    value \"true\"\n}\n".to_owned());
     }
     let target = target.strip_suffix(" all-properties").unwrap_or(target);
+    // Some kinds do not take `recursive`, and tmsh then reads it as a name.
+    if target == "net stp recursive" {
+        return Err("01020036:3: The requested STP (/recursive) was not found.".to_owned());
+    }
     let (header, all) = match target.strip_suffix(" recursive") {
         Some(kind) => (format!("{kind} /"), true),
         None => (format!("{target} {{"), false),
@@ -620,7 +624,7 @@ fn a_link_query_reads_every_kind_of_a_device() {
             ["images", []]
         ]])
     );
-    assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
+    assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
     assert!(run.stderr.contains("cannot read "), "{}", run.stderr);
 }
 
@@ -661,6 +665,59 @@ fn the_reads_of_a_link_query_share_a_login() {
     assert!(reads.len() > 200, "{} reads", reads.len());
     assert!(probes.len() <= 2, "{} logins", probes.len());
     assert_eq!(BTreeSet::from_iter(&reads).len(), reads.len());
+}
+
+/// `net stp` does not take `recursive`, so tmsh looks for an object of that name.
+#[test]
+fn an_answer_without_a_kind_says_that_it_is_incomplete() {
+    let device = ssh::Endpoint::start();
+    let input = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
+    let walk = ".ltm.pool[\"/Shop/blue\"] | refs(.)";
+    let run = ask(&input, walk);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let warning =
+        "the answer can be incomplete, with objects or links missing: cannot read net stp";
+    assert!(run.stderr.trim_end().ends_with(warning), "{}", run.stderr);
+    let named = ask(&input, ".net.stp[]");
+    assert_eq!((named.code, named.stdout.as_str()), (2, ""));
+    assert!(
+        named.stderr.contains("(/recursive) was not found"),
+        "{}",
+        named.stderr
+    );
+}
+
+/// A device without a kind gives a complete answer.
+#[test]
+fn a_strict_query_fails_only_if_a_kind_was_not_read() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let strict = |query: &str| {
+        let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+        let args = [
+            "query",
+            "--strict",
+            "--insecure",
+            "--no-prompt",
+            query,
+            &input,
+        ];
+        f5(&args, b"", &Scratch::new().0)
+    };
+    let run = strict(".ltm.monitor[]");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("the device does not have ltm monitor arp"),
+        "{}",
+        run.stderr
+    );
+    let run = strict(".ltm.pool[] | refs(.)");
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("cannot read ltm persistence universal"),
+        "{}",
+        run.stderr
+    );
 }
 
 #[test]

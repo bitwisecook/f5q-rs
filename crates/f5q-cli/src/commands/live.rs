@@ -93,6 +93,8 @@ pub(super) struct Live {
     read: BTreeMap<String, Vec<View>>,
     /// The kinds that the device, or the catalogue, does not have.
     absent: Vec<String>,
+    /// The kinds that the device has, or can have, and that were not read.
+    unread: Vec<String>,
     /// Why the device gives nothing of a kind.
     refused: BTreeMap<String, String>,
 }
@@ -114,8 +116,15 @@ impl Live {
             name: address.host.to_owned(),
             read: BTreeMap::new(),
             absent: Vec::new(),
+            unread: Vec::new(),
             refused: BTreeMap::new(),
         })
+    }
+
+    /// Whether the device has a kind that the query looks at and that was not
+    /// read.
+    pub(super) fn incomplete(&self) -> bool {
+        !self.unread.is_empty()
     }
 
     /// The views of every kind that was read.
@@ -161,10 +170,12 @@ impl Live {
                     if stops(problem) {
                         return Err(text());
                     }
-                    if !absent(problem) {
+                    if absent(problem) {
+                        self.absent.push(one);
+                    } else {
                         refused.get_or_insert_with(text);
+                        self.unread.push(one);
                     }
-                    self.absent.push(one);
                 }
             }
         }
@@ -179,15 +190,18 @@ impl Live {
 impl Drop for Live {
     /// An answer without these kinds can be incomplete, so the user learns it.
     fn drop(&mut self) {
-        let what = match self.absent.as_slice() {
-            [] => return,
-            [first, second, third, _, ..] => {
-                let more = self.absent.len() - 3;
-                format!("{first}, {second}, {third} and {more} more")
-            }
-            few => few.join(", "),
-        };
-        eprintln!("warning: {}: cannot read {what}", self.name);
+        let name = &self.name;
+        if !self.absent.is_empty() {
+            let kinds = self.absent.join(", ");
+            eprintln!("warning: {name}: the device does not have {kinds}");
+        }
+        if self.incomplete() {
+            let kinds = self.unread.join(", ");
+            eprintln!(
+                "warning: {name}: the answer can be incomplete, with objects or links missing: \
+                 cannot read {kinds}"
+            );
+        }
     }
 }
 
@@ -249,10 +263,15 @@ fn stops(problem: &Problem) -> bool {
 }
 
 /// Whether this version, or a module that is not provisioned, does not have
-/// the kind.
+/// the kind. REST has no such address then, and tmsh does not know the word. If
+/// tmsh does not find an object, or does not know an option of the command, it
+/// can have the kind.
 fn absent(problem: &Problem) -> bool {
     let text = problem.native.text.as_deref().unwrap_or_default();
-    problem.class == Class::NotFound || text.contains("Syntax Error")
+    let option = ["recursive", "all-properties"]
+        .iter()
+        .any(|option| text.contains(option));
+    problem.native.status == Some(404) || (text.contains("Syntax Error") && !option)
 }
 
 #[cfg(test)]
