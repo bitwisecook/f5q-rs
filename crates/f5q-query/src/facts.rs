@@ -64,8 +64,8 @@ pub(crate) enum Content {
     Items(Vec<String>),
     /// tmsh text in braces.
     Block(String),
-    /// The values of a REST field that the catalogue does not describe. They
-    /// have lost their keys.
+    /// The words of a REST field that the catalogue does not describe. They are
+    /// a list, or one text with more than one line.
     Lines(Vec<String>),
 }
 
@@ -353,11 +353,6 @@ impl<'v> Facts<'v> {
         self.reader.block(name, body)
     }
 
-    /// Whether this is text in braces, with each of its settings.
-    pub(crate) fn is_block(&self) -> bool {
-        matches!(self.body, Body::Settings { .. })
-    }
-
     /// The text between the braces of an entry.
     pub(crate) fn source(&self) -> &str {
         match &self.body {
@@ -481,9 +476,8 @@ impl<'v> Facts<'v> {
             }),
             FieldState::Opaque(text) => match carrier {
                 Carrier::Text => Fact::text(&Self::unsealed(&field.tmsh, text, stanza)),
-                Carrier::Rest => match tmsh_text(text) {
-                    Some(text) if text == "{ }" => Fact::nothing(FieldStatus::Unset),
-                    Some(text) => Fact::text(&text),
+                Carrier::Rest => match tmsh_text(text, 0) {
+                    Some(text) => block(&text),
                     None => Fact::stated(Content::Word(text.to_string())),
                 },
                 Carrier::Tmsh => Fact::stated(self.word(field, text)),
@@ -527,12 +521,18 @@ impl<'v> Facts<'v> {
     /// The entries of a list that has settings in each entry. `None` if the
     /// source does not give their structure.
     pub(crate) fn entries(&self, name: &str) -> (Vec<Facts<'v>>, FieldStatus) {
-        let fact = self.field(name);
         let parts = self.parts(name);
         if !parts.is_empty() {
             let parts = parts.into_iter().map(|part| self.reader.object(part, ""));
             return (parts.collect(), FieldStatus::Stated);
         }
+        self.written_entries(name)
+    }
+
+    /// The entries of a list from its text, for a kind whose parts do not have
+    /// each setting.
+    pub(crate) fn written_entries(&self, name: &str) -> (Vec<Facts<'v>>, FieldStatus) {
+        let fact = self.field(name);
         match &fact.content {
             Content::Block(text) => {
                 let inside = &text[1..text.len() - usize::from(text.ends_with('}'))];
@@ -586,10 +586,7 @@ impl<'v> Facts<'v> {
                 .map(|item| unescape(item))
                 .collect(),
             Content::Word(word) => vec![word],
-            Content::Lines(lines) => match <[String; 1]>::try_from(lines) {
-                Ok([line]) => vec![line],
-                Err(_) => return (Vec::new(), FieldStatus::Unstructured),
-            },
+            Content::Lines(lines) => lines,
             Content::Nothing | Content::Flag(_) => {
                 return (Vec::new(), fact.status);
             }
@@ -603,8 +600,11 @@ impl<'v> Facts<'v> {
     }
 }
 
-/// The values of a REST field that the catalogue does not describe.
+/// A REST field that the catalogue does not describe.
 fn lines(native: &str, text: &str) -> Fact {
+    if let Some(text) = tmsh_text(text, 0) {
+        return block(&text);
+    }
     let lines: Vec<String> = text.lines().map(str::to_owned).collect();
     match lines.as_slice() {
         [] => Fact::nothing(FieldStatus::Unset),
@@ -614,6 +614,15 @@ fn lines(native: &str, text: &str) -> Fact {
             Fact::nothing(FieldStatus::Unset)
         }
         _ => Fact::stated(Content::Lines(lines)),
+    }
+}
+
+/// A REST list or object, as tmsh writes it.
+fn block(text: &str) -> Fact {
+    if text == "{ }" {
+        Fact::nothing(FieldStatus::Unset)
+    } else {
+        Fact::text(text)
     }
 }
 
@@ -656,31 +665,102 @@ fn nameless_blocks(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// A REST list or object as tmsh writes it. The adaptor keeps the JSON of one
-/// that the catalogue does not describe as a list. `None` for other text.
+/// A REST list or object as tmsh writes it. The adaptor keeps its JSON if the
+/// catalogue does not describe it. `depth` is the indent of the field. `None`
+/// for other text.
 #[must_use]
-pub fn tmsh_text(json: &str) -> Option<String> {
+pub fn tmsh_text(json: &str, depth: usize) -> Option<String> {
     let json: Json = serde_json::from_str(json).ok()?;
-    (json.is_array() || json.is_object()).then(|| tmsh_value(&json))
+    (json.is_array() || json.is_object()).then(|| tmsh_value(&json, depth))
 }
 
-fn tmsh_value(json: &Json) -> String {
-    // Each setting has its own line, as in a file that BIG-IP saves.
-    let (words, space): (Vec<String>, _) = match json {
-        Json::Null => return "none".to_owned(),
-        Json::String(text) => return quote(text).into_owned(),
-        Json::Bool(_) | Json::Number(_) => return json.to_string(),
-        Json::Array(items) => (items.iter().map(tmsh_value).collect(), " "),
-        Json::Object(fields) => {
-            let setting =
-                |(name, value): (&String, &Json)| format!("{} {}", kebab(name), tmsh_value(value));
-            (fields.iter().map(setting).collect(), "\n")
+fn tmsh_value(json: &Json, depth: usize) -> String {
+    match json {
+        Json::Null => "none".to_owned(),
+        Json::String(text) => quote(text).into_owned(),
+        Json::Bool(_) | Json::Number(_) => json.to_string(),
+        Json::Array(items) if items.iter().any(Json::is_object) => {
+            let entries = items.iter().map(|item| tmsh_entry(item, depth + 1));
+            lines_in_braces(&entries.collect::<Vec<_>>(), depth)
         }
+        Json::Array(items) if items.is_empty() => "{ }".to_owned(),
+        Json::Array(items) => {
+            let items: Vec<_> = items.iter().map(|item| tmsh_value(item, depth)).collect();
+            format!("{{ {} }}", items.join(" "))
+        }
+        Json::Object(fields) => match fields.get("items") {
+            Some(items)
+                if fields
+                    .keys()
+                    .all(|key| key == "items" || key == SUBCOLLECTION) =>
+            {
+                tmsh_value(items, depth)
+            }
+            _ => lines_in_braces(&tmsh_settings(fields, &[], depth + 1), depth),
+        },
+    }
+}
+
+/// Each setting has its own line, as in a file that BIG-IP saves.
+fn lines_in_braces(lines: &[String], depth: usize) -> String {
+    if lines.is_empty() {
+        return "{ }".to_owned();
+    }
+    let end = format!("\n{}", "    ".repeat(depth));
+    let start = format!("{end}    ");
+    format!("{{{start}{}{end}}}", lines.join(&start))
+}
+
+const SUBCOLLECTION: &str = "isSubcollection";
+
+/// The fields that make the name of an entry, and its count of changes.
+const IDENTITY: &[&str] = &["name", "partition", "subPath", "fullPath", "generation"];
+
+/// An entry of a list. One with a name has the name before its settings.
+fn tmsh_entry(json: &Json, depth: usize) -> String {
+    let word = |name: &str| json.get(name).and_then(Json::as_str);
+    let (Json::Object(fields), Some(name)) = (json, word("name")) else {
+        return tmsh_value(json, depth);
     };
-    if words.is_empty() {
-        "{ }".to_owned()
-    } else {
-        format!("{{{space}{}{space}}}", words.join(space))
+    let path = match (word("fullPath"), word("partition"), word("subPath")) {
+        (Some(path), ..) => path.to_owned(),
+        (None, Some(partition), Some(folder)) => format!("/{partition}/{folder}/{name}"),
+        (None, Some(partition), None) => format!("/{partition}/{name}"),
+        (None, None, _) => name.to_owned(),
+    };
+    let settings = lines_in_braces(&tmsh_settings(fields, IDENTITY, depth + 1), depth);
+    format!("{} {settings}", quote(&path))
+}
+
+/// The settings in the order of their tmsh names, as tmsh lists them.
+fn tmsh_settings(
+    fields: &serde_json::Map<String, Json>,
+    without: &[&str],
+    depth: usize,
+) -> Vec<String> {
+    let mut settings: Vec<_> = fields
+        .iter()
+        .filter(|(name, _)| !without.contains(&name.as_str()) && *name != SUBCOLLECTION)
+        .filter_map(|(name, value)| tmsh_setting(name, value, depth))
+        .collect();
+    settings.sort();
+    settings
+}
+
+/// `None` for a keyword that is off, and for a link to another reply.
+fn tmsh_setting(rest: &str, value: &Json, depth: usize) -> Option<String> {
+    let reference = rest.strip_suffix("Reference");
+    if reference.is_some() && value.get("items").is_none() {
+        return None;
+    }
+    let name = kebab(reference.unwrap_or(rest));
+    // REST has `tmName` where `name` has another meaning.
+    let name = name.strip_prefix("tm-").unwrap_or(&name);
+    match value {
+        Json::Bool(on) => on.then(|| name.to_owned()),
+        // The default side of a profile, which tmsh leaves out.
+        Json::String(side) if name == "context" && side == "all" => None,
+        value => Some(format!("{name} {}", tmsh_value(value, depth))),
     }
 }
 
@@ -766,11 +846,11 @@ fn native_input(reader: &Reader, object: Object<'_>) -> Input {
                 };
                 input.words.insert(name.clone(), text.into());
             }
-            (FieldState::Opaque(text), Some(_)) if let Some(text) = tmsh_text(text) => {
+            (FieldState::Opaque(text), Some(_)) if let Some(text) = tmsh_text(text, 0) => {
                 input.words.insert(name.clone(), text.into());
             }
             (FieldState::Opaque(text), _) => {
-                input.lists.insert(name.clone(), reader.linked(name, text));
+                input.lists.insert(name.clone(), reader.linked(text));
             }
             _ => {}
         }
@@ -781,18 +861,13 @@ fn native_input(reader: &Reader, object: Object<'_>) -> Input {
 impl Reader {
     /// The text of a field that the catalogue does not describe, with full
     /// paths, so the view finds the objects in it.
-    fn linked(&self, name: &str, text: &str) -> Vec<Box<str>> {
+    fn linked(&self, text: &str) -> Vec<Box<str>> {
         if self.carrier != Carrier::Rest {
             return vec![rooted_in(text, &self.partitions).into()];
         }
-        let lines: Vec<&str> = text.lines().collect();
-        // REST gives the name and the partition of a persistence profile, and
-        // not its path.
-        let (entries, rest) = lines.as_chunks::<3>();
-        if name == "persist" && rest.is_empty() {
-            let path = |[name, partition, _]: &[&str; 3]| format!("/{partition}/{name}").into();
-            return entries.iter().map(path).collect();
+        match tmsh_text(text, 0) {
+            Some(text) => vec![text.into()],
+            None => text.lines().map(Into::into).collect(),
         }
-        lines.into_iter().map(Into::into).collect()
     }
 }

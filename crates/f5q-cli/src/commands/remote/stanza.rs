@@ -64,12 +64,12 @@ impl Stanzas {
             let line = match (state, field) {
                 (FieldState::Known { value, .. }, Some(field)) => stated(object, field, value),
                 (FieldState::Opaque(text), Some(field))
-                    if from_rest_source && let Some(text) = tmsh_text(text) =>
+                    if from_rest_source && let Some(text) = tmsh_text(text, depth) =>
                 {
                     (text != "{ }").then(|| format!("{} {text}", field.tmsh))
                 }
                 (FieldState::Opaque(text), _) if from_rest_source => {
-                    let line = from_rest(object, name, text);
+                    let line = from_rest(object, name, text, depth);
                     if let Err(left_out) = &line {
                         self.left_out.extend(left_out.clone());
                     }
@@ -157,59 +157,34 @@ fn stated(object: Object<'_>, field: &Field, value: &Value) -> Option<String> {
     Some(format!("{name} {value}"))
 }
 
-/// The line of a REST field that the catalogue does not describe. The view
-/// holds its values without their keys, one on each line. The error has the
-/// field if a query can name it and the values are not enough to write it.
-fn from_rest(object: Object<'_>, rest: &str, text: &str) -> Result<String, Option<String>> {
-    let lines: Vec<&str> = text.lines().collect();
+/// The line of a REST field that the catalogue does not describe. The error has
+/// the field if a query can name it and the text is not enough to write it.
+fn from_rest(
+    object: Object<'_>,
+    rest: &str,
+    text: &str,
+    depth: usize,
+) -> Result<String, Option<String>> {
     let name = kebab(rest.strip_suffix("Reference").unwrap_or(rest));
-    let paths: Vec<&str> = lines
-        .iter()
-        .copied()
-        .filter(|v| v.starts_with('/'))
-        .collect();
-    let virtual_server = object.kind().as_str() == "ltm virtual";
-    let items = |paths: &[&str]| {
-        let items: Vec<_> = paths
-            .iter()
-            .map(|path| format!("{} {{ }}", quote(path)))
-            .collect();
-        format!("{name} {{ {} }}", items.join(" "))
-    };
-    match (name.as_str(), lines.as_slice()) {
+    if let Some(block) = tmsh_text(text, depth) {
+        let words: Vec<_> = block.split_whitespace().collect();
+        // REST states these also for an object that does not use them.
+        let unused = match name.as_str() {
+            "fqdn" => !words.contains(&"name"),
+            "source-address-translation" => words == ["{", "type", "none", "}"],
+            _ => words == ["{", "}"],
+        };
+        return if unused {
+            Err(None)
+        } else {
+            Ok(format!("{name} {block}"))
+        };
+    }
+    let mut lines = text.lines();
+    match (lines.next(), lines.next()) {
         // An empty subcollection has only its flag.
-        (_, ["true"]) if rest.ends_with("Reference") => Err(None),
-        // The settings of a name lookup, which a node without a name has too.
-        ("fqdn", lines) => {
-            let word = |v: &&str| matches!(*v, "ipv4" | "ipv6" | "enabled" | "disabled");
-            let setting = |v: &&str| word(v) || v.bytes().all(|byte| byte.is_ascii_digit());
-            Err((!lines.iter().all(setting)).then(|| format!("{} fqdn", object.kind())))
-        }
-        ("profiles" | "policies", _) if virtual_server => Ok(items(&paths)),
-        ("source-address-translation", ["none"]) if virtual_server => Err(None),
-        ("source-address-translation", [kind]) if virtual_server => {
-            Ok(format!("{name} {{ type {kind} }}"))
-        }
-        ("source-address-translation", [one, other]) if virtual_server => {
-            let (pool, kind) = if one.starts_with('/') {
-                (one, other)
-            } else {
-                (other, one)
-            };
-            Ok(format!("{name} {{ pool {} type {kind} }}", quote(pool)))
-        }
-        // Each entry has its name, its partition and `tmDefault`.
-        ("persist", lines) if virtual_server && lines.len() % 3 == 0 => {
-            let entries: Vec<_> = lines
-                .chunks(3)
-                .map(|entry| {
-                    let path = format!("/{}/{}", entry[1], entry[0]);
-                    format!("{} {{ default {} }}", quote(&path), entry[2])
-                })
-                .collect();
-            Ok(format!("{name} {{ {} }}", entries.join(" ")))
-        }
-        (_, [value]) if named(object, &name) => Ok(format!("{name} {}", quote(value))),
+        (Some("true"), None) if rest.ends_with("Reference") => Err(None),
+        (Some(value), None) if named(object, &name) => Ok(format!("{name} {}", quote(value))),
         _ => Err(named(object, &name).then(|| format!("{} {name}", object.kind()))),
     }
 }
@@ -251,22 +226,25 @@ mod tests {
             read.text,
             "ltm virtual /Shop/web {\n    \
                  destination /Shop/192.0.2.1:0\n    \
-                 persist { /Common/cookie { default yes } }\n    \
-                 source-address-translation { pool /Common/out type snat }\n\
+                 persist {\n        /Common/cookie {\n            default yes\n        }\n    }\n    \
+                 source-address-translation {\n        pool /Common/out\n        type snat\n    }\n\
              }\n"
         );
         assert!(read.left_out.is_empty(), "{:?}", read.left_out);
     }
 
     #[test]
-    fn a_rest_value_without_a_structure_is_named_and_not_written() {
+    fn the_lookup_of_a_node_is_written_if_it_has_a_name() {
         let node = |fqdn| json!({ "name": "n", "fullPath": "/Common/n", "fqdn": fqdn });
         let read = rest("ltm node", &node(json!({ "addressFamily": "ipv4" })));
         assert_eq!(read.text, "ltm node /Common/n {\n}\n");
         assert!(read.left_out.is_empty(), "{:?}", read.left_out);
         let read = rest("ltm node", &node(json!({ "tmName": "www.example.net" })));
-        assert_eq!(read.text, "ltm node /Common/n {\n}\n");
-        assert_eq!(read.left_out, ["ltm node fqdn".to_owned()].into());
+        assert_eq!(
+            read.text,
+            "ltm node /Common/n {\n    fqdn {\n        name www.example.net\n    }\n}\n"
+        );
+        assert!(read.left_out.is_empty(), "{:?}", read.left_out);
     }
 
     #[test]

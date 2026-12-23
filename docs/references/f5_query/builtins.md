@@ -6591,7 +6591,7 @@ A field without a value reads as `""`, `[]`, `false` or `0`. This function gives
 - `unset`: the source proves that the field has no value.
 - `unknown`: the source does not give the field, so it can have a value. A file does not have the fields that only the device sets, and a QKView can leave out any field without a default.
 - `absent`: the source does not state the field, and the catalogue does not describe it. The device can use a value that this source does not show.
-- `unstructured`: the device gave the field, but its values have lost their keys.
+- `unstructured`: the device gave the field, but the view has its words but not their structure.
 
 A name that the kind does not have is an error. A value that is not an object gives `null`.
 

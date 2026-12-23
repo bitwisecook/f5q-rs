@@ -54,7 +54,7 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 | `unset` | The source proves that the field has no value. |
 | `unknown` | The source does not give the field. Examples are a field that only the device sets, in a file, and a field that a QKView leaves out. |
 | `absent` | The source does not state the field, and the catalogue does not describe it. |
-| `unstructured` | REST gave the field, and the view has its values without their keys. F5Q also warns about it. |
+| `unstructured` | REST gave the field, and the view has its words but not their structure. F5Q also warns about it. |
 
 `an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in three fields, because it states a value that the catalogue does not know as the default. The archive then gives `absent`, and REST gives `stated`:
 
@@ -74,7 +74,7 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind, and each tmsh read is a new SSH login. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
-- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it.
+- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field that the view holds without its structure gives a warning that names it.
 - **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
 ### Queries that walk the links

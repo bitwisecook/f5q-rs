@@ -281,6 +281,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::remote::canned;
+    use super::super::remote::stanza::stanzas;
     use super::*;
 
     /// The JSON answer of a query to one view, or to text.
@@ -300,7 +301,6 @@ mod tests {
         serde_json::from_str(&output).unwrap()
     }
 
-    /// REST gives the values of these fields without their keys.
     #[test]
     fn a_virtual_server_is_the_same_from_each_source() {
         let rest = canned::rest(
@@ -377,13 +377,49 @@ mod tests {
             let item = json!({ "name": "n", "fullPath": "/Common/n", "fqdn": fqdn });
             canned::rest("ltm node", &item)
         };
-        let named = node(json!({ "tmName": "www.example.net" }));
-        assert_eq!(unstructured(&named), ["ltm node fqdn".to_owned()].into());
+        let query = r#".ltm.node[] | [.fqdn, field_state(., "fqdn")]"#;
+        let named = node(json!({ "addressFamily": "ipv4", "tmName": "www.example.net" }));
+        assert!(unstructured(&named).is_empty());
         assert_eq!(
-            states(Ok(named), "node", &["fqdn"]),
-            json!([["unstructured"]])
+            answer(Ok(named), query),
+            json!([["www.example.net", "stated"]])
         );
-        assert!(unstructured(&node(json!({ "addressFamily": "ipv4" }))).is_empty());
+        let unnamed = node(json!({ "addressFamily": "ipv4" }));
+        assert_eq!(answer(Ok(unnamed), query), json!([["", "unset"]]));
+    }
+
+    #[test]
+    fn the_rules_of_a_policy_are_the_same_from_each_source() {
+        let rest = canned::rest(
+            "ltm policy",
+            &json!({
+                "name": "paths", "partition": "Shop", "fullPath": "/Shop/paths",
+                "rulesReference": { "link": "https://localhost/r", "isSubcollection": true, "items": [{
+                    "kind": "tm:ltm:policy:rules:rulesstate", "name": "new", "fullPath": "new",
+                    "generation": 7, "ordinal": 1,
+                    "conditionsReference": { "link": "https://localhost/c", "isSubcollection": true, "items": [{
+                        "kind": "tm:ltm:policy:rules:conditions:conditionsstate",
+                        "name": "0", "fullPath": "0", "generation": 7, "httpUri": true, "path": true,
+                        "startsWith": true, "index": 0, "values": ["/new", "/a b"],
+                    }] },
+                    "actionsReference": { "link": "https://localhost/a", "isSubcollection": true, "items": [{
+                        "kind": "tm:ltm:policy:rules:actions:actionsstate",
+                        "name": "0", "fullPath": "0", "generation": 7, "forward": true, "select": true,
+                        "pool": "/Shop/green", "poolReference": { "link": "https://localhost/p" }, "port": 0,
+                    }] },
+                }] },
+            }),
+        );
+        let text = "ltm policy /Shop/paths {\n rules {\n new {\n actions {\n 0 {\n forward\n select\n \
+             pool /Shop/green\n }\n }\n conditions {\n 0 {\n http-uri\n path\n starts-with\n \
+             values { /new \"/a b\" }\n }\n }\n ordinal 1\n }\n }\n}\n";
+        let query = ".ltm.policy[] | .rules";
+        assert!(unstructured(&rest).is_empty());
+        let expected = answer(Err(text), query);
+        let pulled = stanzas(&rest);
+        assert!(pulled.left_out.is_empty(), "{:?}", pulled.left_out);
+        assert_eq!(answer(Err(&pulled.text), query), expected);
+        assert_eq!(answer(Ok(rest), query), expected);
     }
 
     /// The catalogue has these lists as text, so the view keeps their JSON.

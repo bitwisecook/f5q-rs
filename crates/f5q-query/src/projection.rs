@@ -200,7 +200,7 @@ const PROJECTIONS: &[Projection] = &[
             Paths("rules", "ltm rule"),
             ListWith("profiles", attached_profiles),
             ListWith("persist", attached_persistence),
-            ListWith("policies", attached_policies),
+            Paths("policies", "ltm policy"),
             With("snatpool", snat_pool),
             With("source-address-translation", translation),
             Words(&[
@@ -1423,65 +1423,14 @@ fn module(_: &Facts<'_>) -> Cell {
     stated(string("ltm"))
 }
 
-/// REST gives a subcollection without the keys of its values. The path is the
-/// only value of an entry that starts with `/`.
-fn attached_policies(facts: &Facts<'_>) -> Cell {
-    if let Fact {
-        content: Content::Lines(lines),
-        status,
-    } = facts.field("policies")
-    {
-        let paths: Vec<_> = lines
-            .into_iter()
-            .filter(|line| line.starts_with('/'))
-            .collect();
-        return (list_of(&paths, |path| path_ref(path, "ltm policy")), status);
-    }
-    paths(facts, "policies", "ltm policy")
-}
-
 /// The profiles of a virtual server, each with its side of the connection.
 fn attached_profiles(facts: &Facts<'_>) -> Cell {
-    let fact = facts.field("profiles");
-    if let Content::Lines(lines) = &fact.content {
-        let paths: Vec<_> = lines.iter().filter(|line| line.starts_with('/')).collect();
-        let sides: Vec<_> = lines
-            .iter()
-            .filter(|line| matches!(line.as_str(), "all" | "clientside" | "serverside"))
-            .collect();
-        let side = |place: usize| match sides.get(place).map(|side| side.as_str()) {
-            Some(side) if side != "all" && sides.len() == paths.len() => side,
-            _ => "",
-        };
-        let profiles = paths.iter().enumerate().map(|(place, path)| {
-            let profile = ProfileAttachment {
-                path: (*path).clone(),
-                context: side(place).to_owned(),
-                raw: String::new(),
-            };
-            string(profile.to_string())
-        });
-        return (Value::List(profiles.collect()), fact.status);
-    }
     each(facts, "profiles", |entry| {
         string(ProfileAttachment::from_raw(&entry.name, entry.source()).to_string())
     })
 }
 
-/// Each entry from REST has its name, its partition and `tmDefault`.
 fn attached_persistence(facts: &Facts<'_>) -> Cell {
-    let fact = facts.field("persist");
-    if let Content::Lines(lines) = &fact.content {
-        let (entries, []) = lines.as_chunks::<3>() else {
-            return (Value::List(Vec::new()), FieldStatus::Unstructured);
-        };
-        let entries = entries.iter().map(|[name, partition, default]| {
-            let path = format!("/{partition}/{name}");
-            let raw = format!("default {default}");
-            string(PersistenceAttachment::from_raw(&path, &raw).to_string())
-        });
-        return (Value::List(entries.collect()), fact.status);
-    }
     each(facts, "persist", |entry| {
         string(PersistenceAttachment::from_raw(&entry.name, entry.source()).to_string())
     })
@@ -1495,12 +1444,6 @@ fn translation_parts(facts: &Facts<'_>) -> (String, String, FieldStatus) {
             let block = facts.entry("", block);
             (text(&block, "type").0, text(&block, "pool").0)
         }
-        Content::Lines(lines) => match lines.as_slice() {
-            [kind] => (kind.clone(), String::new()),
-            [one, other] if one.starts_with('/') => (other.clone(), one.clone()),
-            [one, other] => (one.clone(), other.clone()),
-            _ => return (String::new(), String::new(), FieldStatus::Unstructured),
-        },
         _ => return (String::new(), String::new(), fact.status),
     };
     // A device states `none`, which is the default.
@@ -1560,8 +1503,8 @@ fn member_monitor(member: &Facts<'_>) -> Cell {
     }
 }
 
-/// The name that a node looks up. REST gives the settings of the lookup for
-/// each node, without their keys.
+/// The name that a node looks up. REST gives the settings of the lookup also for
+/// a node without one.
 fn fqdn(facts: &Facts<'_>) -> Cell {
     let fact = facts.field("fqdn");
     match &fact.content {
@@ -1573,18 +1516,6 @@ fn fqdn(facts: &Facts<'_>) -> Cell {
                 fact.status
             };
             (Value::Str(name), status)
-        }
-        Content::Lines(lines) => {
-            let setting = |line: &String| {
-                matches!(line.as_str(), "ipv4" | "ipv6" | "enabled" | "disabled")
-                    || line.bytes().all(|byte| byte.is_ascii_digit())
-            };
-            let status = if lines.iter().all(setting) {
-                FieldStatus::Unset
-            } else {
-                FieldStatus::Unstructured
-            };
-            (string(""), status)
         }
         _ => (string(""), fact.status),
     }
@@ -1639,11 +1570,7 @@ fn strategy(facts: &Facts<'_>) -> Cell {
 
 /// The rules in the order of their numbers.
 fn policy_rules(facts: &Facts<'_>) -> Cell {
-    let (mut rules, status) = facts.entries("rules");
-    // The view holds the conditions of a rule from REST without their keys.
-    if rules.iter().any(|rule| !rule.is_block()) {
-        return (Value::List(Vec::new()), FieldStatus::Unstructured);
-    }
+    let (mut rules, status) = facts.written_entries("rules");
     let ordinal = |rule: &Facts<'_>| text(rule, "ordinal").0.parse::<i64>().unwrap_or(0);
     rules.sort_by_cached_key(|rule| (ordinal(rule), rule.name.clone()));
     let rules = rules.iter().map(|rule| {
