@@ -2,12 +2,12 @@
 
 This page records what a query gets from an archive, iControl REST and tmsh. The named tests and golden files hold these results. A change should alter a golden file only where someone has reviewed the difference.
 
-The engine reads configuration text. The control SDK reads a device into an adaptor view, and F5Q writes that view as stanzas for the engine.
+The adaptor of the control SDK reads every source into a view, and the projections read the fields of that view. A file or archive goes through the archive reader of the adaptor, and a device through its REST or tmsh driver. The text of a file is still there for edits, and gives their positions.
 
 | Source | Command | Reaches a query? | Evidence |
 | --- | --- | --- | --- |
 | SCF or `bigip.conf`, file or stdin | `query` | Yes | `text.json` |
-| UCS or QKView, file or stdin | `query` | Yes, with the same answers as the SCF | `text.json` |
+| UCS or QKView, file or stdin | `query` | Yes, with the same answers as the SCF | `text.json`, `an_archive_and_a_device_give_the_same_projection` |
 | Encrypted UCS | `query` with `F5_UCS_PASSPHRASE` | Yes | `an_encrypted_ucs_answers_like_the_plain_one` |
 | Device over REST | `query` with `rest://HOST` | Yes. See [Devices](#devices). | `device.json` |
 | Device over tmsh and SSH | `query` with `tmsh://HOST` | Yes. See [Devices](#devices). | `device.json` |
@@ -27,19 +27,40 @@ Text queries behave as follows.
 
 | Case | Result |
 | --- | --- |
-| A field that the text does not state | `""`, `[]`, `false` or `0`, by field. A query cannot tell it from a stated empty value, and gets no default. |
+| A field that the text does not state | `""`, `[]`, `false` or `0`, by field, and no default. `field_state` gives the reason. See [Field states](#field-states). |
+| A field with `none` | Empty, as a field that is not there |
 | A field name that the kind does not have | Error, `no field`, exit 2 |
 | An object or kind that is not there | Error, `no entry`, exit 2 |
 | A module without projected kinds, such as `asm` | An empty container, exit 0 |
 | A link to a missing object | `.pool.name` gives `null`, and `refs` omits the target |
 | A pool member named `web1:8443` | `port` is `0`, because only a stated `port` is read |
-| A quoted description | The text keeps its backslashes |
-| A name without a partition | The partition in the `partition` lines of such objects, if they all agree. Otherwise `/Common`, also in the file of another partition of a UCS. `--partition` overrides both. |
-| `source_file` | The URI of the input, or `stdin://input`. The archive member is lost. |
+| A quoted value | The value without its quotes and backslashes. An edit writes them again. |
+| A name without a partition | The partition in the `partition` lines of such objects, if they all agree. Otherwise that of the file in a UCS, or `/Common`. `--partition` overrides all of them. |
+| An address or a list entry without a folder | The full name, as REST gives it, such as `/Common/10.0.2.100` in a SNAT pool |
+| `source_file` | The URI of the input, or `stdin://input` |
+| `provenance` | The source, the file in the archive, the revision, and whether the read was complete |
+| An object that is there more than once | The first definition |
 | An edit with `--write` | Changes the named value or name, and keeps all other text |
 | An edit with `--in-place` on a UCS | Refused, and the archive is unchanged |
 
-`tmsh-read` does separate its states. It gives `present`, `unknown` or an error, with a revision hash. An object that is not there is an error with exit 2.
+### Field states
+
+An empty value does not tell why it is empty, so `field_state(., "monitor")` does.
+
+| State | Meaning |
+| --- | --- |
+| `stated` | The source states the value. |
+| `default` | The field has the default of the catalogue. A file leaves it out, and a device states it. Both give `default`. |
+| `unset` | The source proves that the field has no value. |
+| `unknown` | The source does not give the field. Examples are a field that only the device sets, in a file, and a field that a QKView leaves out. |
+| `absent` | The source does not state the field, and the catalogue does not describe it. |
+| `unstructured` | REST gave the field, and the view has its values without their keys. F5Q also warns about it. |
+
+`an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in nine fields, because it states a value that the catalogue does not know as the default. The archive then gives `absent`, and REST gives `stated`:
+
+`ltm node connection-limit`, `ltm pool allow-nat`, `ltm pool min-active-members`, `ltm pool members connection-limit`, `ltm pool members rate-limit`, `ltm virtual address-status`, `ltm virtual auto-lasthop`, `ltm virtual mask` and `ltm virtual translate-address`.
+
+`tmsh-read` also separates its states. It gives `present`, `unknown` or an error, with a revision hash. An object that is not there is an error with exit 2.
 
 ## Devices
 
@@ -53,9 +74,8 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind, and each tmsh read is a new SSH login. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
-- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field that F5Q cannot write as text gives a warning that names it. `cm ha-group` is not in the control catalogue, so it is always missing.
-- **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default, such as `auto-lasthop default` and `connection-limit 0`. A query sees those.
-- **Escapes.** A quoted text value can have other backslashes than the SCF has. The value is the same, but the text that `raw` output shows is not.
+- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it. `cm ha-group` is not in the control catalogue, so it is always missing.
+- **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
 ### Lists that REST loses
 
@@ -69,7 +89,7 @@ F5Q warns about each one that has no value. The adaptor also refuses a kind with
 
 `tmsh list` leaves out the folder of a name in the current folder. LAB-41 shows such names together with a `partition` line. F5Q completes the name of the object, and a link without a folder, with that partition. If the output mixes partitions, give `--partition` or list one partition at a time.
 
-`list` from `/` gives names such as `Shop/web`. F5Q completes these for `tmsh://`, where it knows the current folder. It does not do so for text on stdin. Only `query` uses the `partition` line. `grep`, `stats`, `graph` and `cleanup` do not.
+`list` from `/` gives names such as `Shop/web`. F5Q completes these for `tmsh://`, where it knows the current folder. It does not do so for text on stdin. `query`, `grep`, `stats`, `graph` and `cleanup` use the `partition` line.
 
 ## pull and fetch
 
@@ -107,7 +127,7 @@ The loopback replies are synthetic apart from one `tmsh list` excerpt. These che
 | `tmsh-read` over SSH and over REST for a virtual server, pool and iRule | A guest in FIPS mode, an account that can run tmsh on both carriers | SSH connects. Both give the same value and revision. A missing name gives exit 2 and code `01020036`. |
 | `fetch --transport ssh --format both`, then the queries in `sources.rs` on `config.scf` and `config.ucs` | A guest in FIPS mode, administrator, permission to save an SCF and a UCS | The two files give the same answers for the objects in both. No `f5_fetch_*` file stays under `/var/local`. |
 | `pull pool` for a pool with members | Any guest, read-only account with REST access, one pool with two members and a description | The stanza has both members with their addresses, and the description |
-| The queries in `sources.rs` on `rest://`, `tmsh://` and the SCF of one guest | Any guest, a scratch partition with the objects in `checkout.conf` | The same answers, apart from the values without a default that [Devices](#devices) names |
+| The queries in `sources.rs` on `rest://`, `tmsh://` and the SCF of one guest | Any guest, a scratch partition with the objects in `checkout.conf` | The same answers, apart from the nine fields that [Field states](#field-states) names |
 | `.ltm.monitor[]` and `.ltm.profile[]` on `tmsh://` | A guest with only LTM provisioned | The answers match the SCF. A kind that the version does not have gives a warning and exit 0. |
 | `tmsh list ltm virtual all-properties` from `/Common` and from another partition, to `query` on stdin | Any guest, a virtual server in each partition | Names and pool links have the right partition |
 | `query` on a real QKView | A QKView from any guest | The same answers as the SCF for the configuration in both |

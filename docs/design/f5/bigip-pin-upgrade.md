@@ -9,7 +9,7 @@ F5Q is ported to the current BIG-IP libraries, but the two pin files still name 
 | bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-conf-rs |
 | bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `bigip-shared-object-v2` | `bigip-shared-object-v2`, through bigip-conf-rs |
 | bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `9c34dec` | **None yet** |
-| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `8eafeb6e` | **None yet.** It follows the acceptance gate. |
+| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `33b80023` | **None yet.** It follows the acceptance gate. |
 
 `bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. At the revisions above, both name the same archive and tree tags.
 
@@ -26,11 +26,17 @@ F5Q is ported to the current BIG-IP libraries, but the two pin files still name 
 - **`grep --direction both`.** The answer is what the match uses and what uses the match. It no longer has the other users of a shared object, so it is shorter. Node ids in the JSON output are `file:line:column:kind:name`, and a range starts at the header of the stanza.
 - **`fetch`.** `auto` tries SSH only if the REST port does not answer. The SSH transport deletes its files from the device.
 - **`push`.** A live write is still refused with the same message, now before it connects. A write needs a transaction with a journal, and a raw payload does not give one.
-- **Defaults and absent fields.** A query sees neither. See [What each source gives a query](f5-query-sources.md).
+- **Defaults and absent fields.** Both read as an empty value, as before. The new function `field_state` tells them apart, and `provenance` gives the source, archive file and revision. See [What each source gives a query](f5-query-sources.md).
+- **Quoted values.** A query gives a value without its quotes and backslashes. Before, a description kept its backslashes, and the subject of a certificate kept its quotes. An edit writes them again.
+- **Full names.** An address or link without a folder gets one, such as `/Common/10.0.2.100` in a SNAT pool.
+- **`none`.** A field with `none` is empty.
+- **Edits after other characters.** An edit of a pool member, or of a stanza, is in the right place in a file with characters outside ASCII.
 
 ## What still reads text
 
-The projections in `f5q-query` still read stanzas. A device view is written as stanzas first, so all three sources go through one set of projections. Reading the fields of the view directly would remove that step, but `f5q-query` would need the lists that REST loses, and the source text for edits.
+- **Edits.** An edit changes the text of the source at the position of the field.
+- **`pull`.** It writes one REST object as a stanza.
+- **Three gaps in the views.** The adaptor does not catalogue `cm ha-group`, so F5Q reads its stanza. The adaptor merges two definitions of one object, so F5Q removes the second before it builds the view. The adaptor seals secrets, so F5Q takes the value of a secret in a file from the text.
 
 ## Checks for each step
 
