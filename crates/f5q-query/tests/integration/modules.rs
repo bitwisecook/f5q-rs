@@ -12,7 +12,6 @@
 //! silently dropping out of `module_kinds()` fails here rather than in a
 //! `no entry` at the operator's terminal.
 
-use bigip_conf::parser::parse_bigip_conf;
 use f5q_query::eval::{EvalContext, Root, evaluate};
 use f5q_query::output::render;
 use f5q_query::parser::parse_query;
@@ -30,8 +29,7 @@ const TIER3: &str =
 const BIGIP_BASE: &str = include_str!("../../../../fixtures/bigip/bigip_base.conf");
 
 fn run(source: &str, uri: &str, query: &str) -> Result<String, String> {
-    let config = parse_bigip_conf(source, "Common");
-    let root = Root::bigip(uri, source.to_owned(), config);
+    let root = Root::bigip(uri, source.to_owned(), "Common");
     let mut ctx = EvalContext::new(root);
     let prog = parse_query(query).map_err(|e| e.to_string())?;
     let values = evaluate(&prog, &mut ctx).map_err(|e| e.to_string())?;
@@ -151,10 +149,10 @@ fn sys_file_ssl_cert_projects_the_x509_metadata_fields() {
         LAB_PLATFORM,
         "lab_platform.conf",
         r#".sys["file-ssl-cert"][] | tsv(.name, .subject, ."expiration-string", ."key-type")"#,
-        "app.example.test.crt\t\"CN=app.example.test,O=Example,C=AU\"\t\
-         \"Jun  4 12:00:00 2026 GMT\"\trsa-public\n\
-         legacy.example.test.crt\t\"CN=legacy.example.test,O=Example,C=AU\"\t\
-         \"Jan  1 00:00:00 2025 GMT\"\trsa-public",
+        "app.example.test.crt\tCN=app.example.test,O=Example,C=AU\t\
+         Jun  4 12:00:00 2026 GMT\trsa-public\n\
+         legacy.example.test.crt\tCN=legacy.example.test,O=Example,C=AU\t\
+         Jan  1 00:00:00 2025 GMT\trsa-public",
     );
     // `cache-path` is what `ucs_cert` locates the PEM in the archive by.
     raw_eq(
@@ -266,7 +264,7 @@ fn cm_cert_key_traffic_group_and_trust_domain_project() {
         LAB_PLATFORM,
         "lab_platform.conf",
         r#".cm.device["lab-a"] | tsv(.name, .cert.subject, .key."key-size")"#,
-        "lab-a\t\"CN=lab-a.example.test\"\t2048",
+        "lab-a\tCN=lab-a.example.test\t2048",
     );
     raw_eq(
         LAB_PLATFORM,
@@ -299,7 +297,7 @@ fn cm_cert_key_traffic_group_and_trust_domain_project() {
         "lab_platform.conf",
         r#".cm["trust-domain"][] | tsv(.name, ."ca-cert".subject,
                                        join([."ca-devices"[].hostname], ","))"#,
-        "Root\t\"CN=lab-a.example.test\"\tlab-a.example.test,lab-b.example.test",
+        "Root\tCN=lab-a.example.test\tlab-a.example.test,lab-b.example.test",
     );
 }
 
@@ -314,7 +312,7 @@ fn ltm_profile_cert_and_key_deref_into_the_sys_filestore() {
         "lab_platform.conf",
         r#".ltm.profile[] | select(.cert != "")
            | tsv(.name, .cert.subject, .key."key-size")"#,
-        "app_clientssl\t\"CN=app.example.test,O=Example,C=AU\"\t2048",
+        "app_clientssl\tCN=app.example.test,O=Example,C=AU\t2048",
     );
 }
 

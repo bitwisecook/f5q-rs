@@ -249,7 +249,7 @@
     "query": ".ltm.snatpool[\"/Common/my_snatpool\"]",
     "mode": "json",
     "kind": "ok",
-    "output": "[\n  {\n    \"kind\": \"ltm snatpool\",\n    \"full-path\": \"/Common/my_snatpool\",\n    \"fields\": {\n      \"name\": \"my_snatpool\",\n      \"full-path\": \"/Common/my_snatpool\",\n      \"members\": [\n        \"10.0.2.100\",\n        \"10.0.2.101\"\n      ],\n      \"description\": \"\"\n    }\n  }\n]\n"
+    "output": "[\n  {\n    \"kind\": \"ltm snatpool\",\n    \"full-path\": \"/Common/my_snatpool\",\n    \"fields\": {\n      \"name\": \"my_snatpool\",\n      \"full-path\": \"/Common/my_snatpool\",\n      \"members\": [\n        \"/Common/10.0.2.100\",\n        \"/Common/10.0.2.101\"\n      ],\n      \"description\": \"\"\n    }\n  }\n]\n"
   },
   {
     "query": ".ltm.persistence[\"/Common/my_cookie_persist\"]",

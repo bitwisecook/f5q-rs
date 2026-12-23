@@ -45,7 +45,7 @@ implementation caveat — not the prose on this page.
 - **[graph](#graph)** — Forward / reverse references across the same edge model `f5 grep` walks.  One hop deep; multi-hop walks belong in `f5 grep` for now.
   - [`check_partition_visibility`](#check_partition_visibility), [`referenced_by`](#referenced_by), [`references_to`](#references_to), [`refs`](#refs)
 - **[value](#value)** — Type / identity introspection (`kind`, `path`, `length`, `defined`, `type`), object-shape conversions (`to_entries` / `from_entries` / `with_entries` / `has` / `in`), and jq-style tree manipulation (`paths` / `leaf_paths` / `getpath` / `setpath` / `del` / `delpaths` / `walk` / `recurse` / `until` / `repeat`).
-  - [`cert_load`](#cert_load), [`csv_load`](#csv_load), [`defined`](#defined), [`del`](#del), [`delpaths`](#delpaths), [`env`](#env), [`f5log_load`](#f5log_load), [`from_entries`](#from_entries), [`getpath`](#getpath), [`has`](#has), [`in`](#in), [`json_load`](#json_load), [`json_parse`](#json_parse), [`jsonl_load`](#jsonl_load), [`kind`](#kind), [`leaf_paths`](#leaf_paths), [`length`](#length), [`path`](#path), [`paths`](#paths), [`pick`](#pick), [`recurse`](#recurse), [`recurse_down`](#recurse_down), [`repeat`](#repeat), [`setpath`](#setpath), [`source_file`](#source_file), [`str`](#str), [`to_entries`](#to_entries), [`type`](#type), [`until`](#until), [`walk`](#walk), [`with_entries`](#with_entries)
+  - [`cert_load`](#cert_load), [`csv_load`](#csv_load), [`defined`](#defined), [`del`](#del), [`delpaths`](#delpaths), [`env`](#env), [`f5log_load`](#f5log_load), [`field_state`](#field_state), [`from_entries`](#from_entries), [`getpath`](#getpath), [`has`](#has), [`in`](#in), [`json_load`](#json_load), [`json_parse`](#json_parse), [`jsonl_load`](#jsonl_load), [`kind`](#kind), [`leaf_paths`](#leaf_paths), [`length`](#length), [`path`](#path), [`paths`](#paths), [`pick`](#pick), [`provenance`](#provenance), [`recurse`](#recurse), [`recurse_down`](#recurse_down), [`repeat`](#repeat), [`setpath`](#setpath), [`source_file`](#source_file), [`str`](#str), [`to_entries`](#to_entries), [`type`](#type), [`until`](#until), [`walk`](#walk), [`with_entries`](#with_entries)
 - **[bigip](#bigip)** — BIG-IP-specific helpers backed by the profile registry: order a virtual's profiles into traffic order (`profile_order`), and recover the TMOS default field values an SCF omits, keyed by BIG-IP version (`profile_defaults` / `profile_default`).
   - [`profile_default`](#profile_default), [`profile_defaults`](#profile_defaults), [`profile_order`](#profile_order)
 
@@ -6574,6 +6574,36 @@ f5log_load("/var/log/ltm") | last
 f5log_load("audit.log") | select(.daemon == "logger" and .module == "01070417")
 ```
 
+### `field_state`
+
+Tell how much the source knows about a field.
+
+**Signatures**
+
+- `field_state(value: object, name: string) -> string | null`
+
+**Details**
+
+A field without a value reads as `""`, `[]`, `false` or `0`. This function gives the reason:
+
+- `stated`: the source states the value.
+- `default`: the field has the default of the catalogue. REST and `all-properties` state a default, and a saved configuration leaves it out. Both give `default`.
+- `unset`: the source proves that the field has no value.
+- `unknown`: the source does not give the field, so it can have a value. A file does not have the fields that only the device sets, and a QKView can leave out any field without a default.
+- `absent`: the source does not state the field, and the catalogue does not describe it. The device can use a value that this source does not show.
+- `unstructured`: the device gave the field, but its values have lost their keys.
+
+A name that the kind does not have is an error. A value that is not an object gives `null`.
+
+Related: `defined`, `provenance`, `profile_defaults`.
+
+**Examples**
+
+```
+.ltm.pool[] | select(field_state(., "monitor") == "default") | .name
+.ltm.virtual[] | tsv(.name, .mirror, field_state(., "mirror"))
+```
+
 ### `from_entries`
 
 Convert a list of ``{key, value}`` entries back into an object.
@@ -6961,6 +6991,36 @@ Related: ``getpath``, ``setpath``, ``del``, ``paths``.
 ```
 {a: 1, b: 2, c: 3} | pick(.a, .c)         # -> {a: 1, c: 3}
 {a: {b: 1, c: 2}, d: 3} | pick(.a.b, .d)
+```
+
+### `provenance`
+
+Tell where the fields of an object come from.
+
+**Signatures**
+
+- `provenance(value: object) -> object | null`
+
+**Details**
+
+The result has four fields:
+
+- `source`: `text`, `archive`, `rest` or `tmsh`.
+- `file`: the file in the archive that holds the object, such as `config/bigip.conf`. `null` for every other source.
+- `revision`: the SHA-256 digest of the text or archive. For a device, a value that changes when the object changes.
+- `complete`: whether the read covered the whole object.
+
+After an edit in the same query, the source is the changed text, so `source` is `text`.
+
+A value that is not an object gives `null`.
+
+Related: `source_file`, `field_state`.
+
+**Examples**
+
+```
+.ltm.pool[] | {name: .name, file: provenance(.).file}
+.ltm.virtual[] | select(provenance(.).complete | not) | .name
 ```
 
 ### `recurse`

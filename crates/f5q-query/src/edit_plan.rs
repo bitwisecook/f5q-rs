@@ -146,6 +146,13 @@ impl EditPlan {
         self.prefix_rewrites.push(rewrite);
     }
 
+    /// The source of each edit.
+    pub(crate) fn uris(&self) -> impl Iterator<Item = &str> {
+        let ops = self.ops.iter().map(|op| op.source_uri.as_str());
+        let prefixes = self.prefix_rewrites.iter();
+        ops.chain(prefixes.map(|rewrite| rewrite.source_uri.as_str()))
+    }
+
     #[must_use]
     pub fn has_edits(&self) -> bool {
         !self.ops.is_empty() || !self.prefix_rewrites.is_empty()
@@ -520,7 +527,15 @@ fn format_value(
         }
         Value::Null => Ok("none".to_owned()),
         Value::Bool(b) => Ok(if *b { "enabled" } else { "disabled" }.to_owned()),
-        Value::Str(s) => encode_tmsh_scalar(s, field_name),
+        Value::Str(s) => {
+            let text = encode_tmsh_scalar(s, field_name)?;
+            // BIG-IP saves `?` as `\\?`. A person can write it without the backslash.
+            Ok(if original_raw.contains("\\?") {
+                text.replace('?', "\\?")
+            } else {
+                text
+            })
+        }
         Value::Int(i) => Ok(i.to_string()),
         Value::Float(f) => Ok(crate::jsonfmt::py_float_repr(*f)),
         // `str(value)` fall-through for any other shape.
@@ -564,11 +579,11 @@ fn forbidden_char(value: &str) -> Option<char> {
     })
 }
 
-/// Whether *value* must be double-quoted (`[\s"\[\];#]`).
+/// Whether *value* must be double-quoted (`[\s"\\\[\];#]`).
 fn requires_quoting(value: &str) -> bool {
     value
         .chars()
-        .any(|c| c.is_whitespace() || matches!(c, '"' | '[' | ']' | ';' | '#'))
+        .any(|c| c.is_whitespace() || matches!(c, '"' | '\\' | '[' | ']' | ';' | '#'))
 }
 
 /// Whether *value* renders cleanly as a bare SCF token.

@@ -1203,7 +1203,7 @@
               }
             }
           ],
-          "description": "Checkout \\\"blue\\\" (live\\?)"
+          "description": "Checkout \"blue\" (live?)"
         }
       },
       {
@@ -1257,7 +1257,7 @@
           "name": "web2",
           "full-path": "/Common/web2",
           "address": "10.3.29.11",
-          "description": "second \\\"spare\\\" server",
+          "description": "second \"spare\" server",
           "monitor": "/Common/icmp"
         }
       },
@@ -1748,8 +1748,8 @@
           "name": "my_snatpool",
           "full-path": "/Common/my_snatpool",
           "members": [
-            "10.0.2.100",
-            "10.0.2.101"
+            "/Common/10.0.2.100",
+            "/Common/10.0.2.101"
           ]
         }
       },
@@ -2993,10 +2993,10 @@
           "full-path": "/Common/app.example.test.crt",
           "source-path": "file:///config/ssl/ssl.crt/app.example.test.crt",
           "cache-path": "/config/filestore/files_d/Common_d/certificate_d/:Common:app.example.test.crt_1",
-          "issuer": "\"CN=Example Issuing CA,O=Example,C=AU\"",
-          "subject": "\"CN=app.example.test,O=Example,C=AU\"",
-          "subject-alternative-name": "\"DNS:app.example.test, DNS:www.example.test\"",
-          "expiration-string": "\"Jun  4 12:00:00 2026 GMT\"",
+          "issuer": "CN=Example Issuing CA,O=Example,C=AU",
+          "subject": "CN=app.example.test,O=Example,C=AU",
+          "subject-alternative-name": "DNS:app.example.test, DNS:www.example.test",
+          "expiration-string": "Jun  4 12:00:00 2026 GMT",
           "expiration-date": "1780574400",
           "fingerprint": "SHA256/3F:8A:1C:44:9B:02:D7:6E:15:A0:BB:73:C9:2E:50:81:D4:6F:AA:37:12:8E:C5:90:64:1B:E8:2D:79:F3:06:55",
           "serial-number": "4886718345",
@@ -3013,9 +3013,9 @@
           "full-path": "/Common/legacy.example.test.crt",
           "source-path": "file:///config/ssl/ssl.crt/legacy.example.test.crt",
           "cache-path": "/config/filestore/files_d/Common_d/certificate_d/:Common:legacy.example.test.crt_1",
-          "issuer": "\"CN=Example Issuing CA,O=Example,C=AU\"",
-          "subject": "\"CN=legacy.example.test,O=Example,C=AU\"",
-          "expiration-string": "\"Jan  1 00:00:00 2025 GMT\"",
+          "issuer": "CN=Example Issuing CA,O=Example,C=AU",
+          "subject": "CN=legacy.example.test,O=Example,C=AU",
+          "expiration-string": "Jan  1 00:00:00 2025 GMT",
           "expiration-date": "1735689600",
           "fingerprint": "SHA256/C1:07:52:E9:38:4D:6B:AA:90:11:F5:23:87:CE:44:1D:69:B2:30:5C:78:E1:9F:02:A6:3B:D8:41:56:70:2C:93",
           "serial-number": "4886718346",
@@ -3052,9 +3052,9 @@
         "fields": {
           "name": "dtdi.crt",
           "full-path": "/Common/dtdi.crt",
-          "issuer": "\"CN=lab-a.example.test\"",
-          "subject": "\"CN=lab-a.example.test\"",
-          "expiration-string": "\"Aug 12 09:31:00 2033 GMT\"",
+          "issuer": "CN=lab-a.example.test",
+          "subject": "CN=lab-a.example.test",
+          "expiration-string": "Aug 12 09:31:00 2033 GMT",
           "fingerprint": "SHA256/5B:22:AE:70:31:C4:98:6D:0F:E3:14:87:BA:59:2D:76:40:98:C3:1E:A5:72:66:0B:D9:34:EF:81:47:5A:12:B0",
           "key-type": "rsa-public",
           "certificate-key-size": "2048"
@@ -3082,11 +3082,11 @@
           "self-device": "true",
           "base-mac": "00:23:e9:00:0a:01",
           "build": "0.0.4",
-          "edition": "\"Point Release 1\"",
+          "edition": "Point Release 1",
           "version": "17.1.1",
           "product": "BIG-IP",
           "chassis-id": "f5-lab-a",
-          "marketing-name": "\"BIG-IP Virtual Edition\"",
+          "marketing-name": "BIG-IP Virtual Edition",
           "time-zone": "UTC",
           "cert": "/Common/dtdi.crt",
           "key": "/Common/dtdi.key"
@@ -3102,11 +3102,11 @@
           "management-ip": "192.0.2.12",
           "base-mac": "00:23:e9:00:0a:02",
           "build": "0.0.4",
-          "edition": "\"Point Release 1\"",
+          "edition": "Point Release 1",
           "version": "17.1.1",
           "product": "BIG-IP",
           "chassis-id": "f5-lab-b",
-          "marketing-name": "\"BIG-IP Virtual Edition\"",
+          "marketing-name": "BIG-IP Virtual Edition",
           "time-zone": "UTC"
         }
       },

@@ -2,24 +2,28 @@
 // SPDX-License-Identifier: MIT
 
 //! Misc builtins outside the other categories:
-//! `env`, `source_file`, and the `http_*` HTTP-response accessors.
+//! `env`, `source_file`, `field_state`, `provenance`, and the `http_*` HTTP-response accessors.
 //!
 //! The `http_*` family operates on an HTTP-response **dict** (the shape
 //! `url_get` / `url_post` return) — they are pure extractors, NOT live
 //! network calls, so they are fully deterministic. `env` reads the process
 //! environment; `source_file` reports the source URI an object came from.
 
+use std::rc::Rc;
+
 use indexmap::IndexMap;
 
 use crate::builtins::{BuiltinSpec, as_str, ctx, plain, type_name};
 use crate::errors::QueryError;
 use crate::eval::EvalContext;
-use crate::value::Value;
+use crate::value::{ObjectRef, Value};
 
 pub(super) fn registrations() -> Vec<(&'static str, BuiltinSpec)> {
     vec![
         plain("env", "value", 0, Some(0), false, bi_env),
         ctx("source_file", "value", 1, Some(1), bi_source_file),
+        ctx("field_state", "value", 2, Some(2), bi_field_state),
+        ctx("provenance", "value", 1, Some(1), bi_provenance),
         plain("http_status", "net", 1, Some(1), false, bi_http_status),
         plain("http_body", "net", 1, Some(1), false, bi_http_body),
         plain(
@@ -76,6 +80,48 @@ fn bi_source_file(args: &[Value], ctx: &mut EvalContext) -> Result<Value, QueryE
         },
         _ => Ok(Value::Null),
     }
+}
+
+fn object(value: &Value, ctx: &EvalContext) -> Option<Rc<ObjectRef>> {
+    match value {
+        Value::ObjectRef(object) => Some(Rc::clone(object)),
+        Value::PathRef(path) => ctx.resolve_pathref(path),
+        _ => None,
+    }
+}
+
+/// `field_state(obj, name)` → how much the source knows about a field, or
+/// `null` for a value that is not an object. See
+/// [`FieldStatus`](crate::facts::FieldStatus).
+fn bi_field_state(args: &[Value], ctx: &mut EvalContext) -> Result<Value, QueryError> {
+    let name = as_str(&args[1], "field_state", 2)?;
+    let Some(object) = object(&args[0], ctx) else {
+        return Ok(Value::Null);
+    };
+    let state = object.statuses.get(&name).ok_or_else(|| {
+        let name = crate::eval::pyr_pub(&name);
+        QueryError::builtin(format!("field_state: {}: no field {name}", object.kind))
+    })?;
+    Ok(Value::Str(state.as_str().to_owned()))
+}
+
+/// `provenance(obj)` → where the fields of an object come from, or `null` for
+/// a value that is not an object.
+fn bi_provenance(args: &[Value], ctx: &mut EvalContext) -> Result<Value, QueryError> {
+    let object = object(&args[0], ctx);
+    let Some(from) = object
+        .as_ref()
+        .and_then(|object| object.provenance.as_ref())
+    else {
+        return Ok(Value::Null);
+    };
+    let text = |text: &Option<String>| text.clone().map_or(Value::Null, Value::Str);
+    Ok(Value::object([
+        ("source".to_owned(), Value::Str(from.source.clone())),
+        ("file".to_owned(), text(&from.file)),
+        ("revision".to_owned(), text(&from.revision)),
+        ("complete".to_owned(), Value::Bool(from.complete)),
+    ]))
 }
 
 fn uri_or_null(uri: &str) -> Value {

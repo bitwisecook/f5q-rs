@@ -4,18 +4,17 @@
 //! A device as the input of a query: `rest://HOST` or `tmsh://HOST`.
 //!
 //! The adaptor reads each kind that the query looks at into a view, and the
-//! engine reads the text of those views as it reads a file. The source is
-//! read-only.
+//! engine reads the fields of those views. The source is read-only.
 
 use std::collections::BTreeMap;
 
 use bigip_control::blocking::{Adaptor, Device, Drivers, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
-use bigip_control::{Call, Class, Error, Problem, Read};
+use bigip_control::{Call, Class, Error, Problem, Read, View};
+use f5q_query::projection::unstructured;
 
 use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials};
-use super::remote::stanza::stanzas;
 use super::remote::{rest, ssh};
 
 /// The limit of one REST exchange, in seconds.
@@ -86,12 +85,12 @@ impl<'a> Address<'a> {
     }
 }
 
-/// One device, and the text of each kind that was read from it.
+/// One device, and the views of each kind that was read from it.
 #[derive(Debug)]
 pub(super) struct Live {
     device: Device,
     name: String,
-    read: BTreeMap<String, String>,
+    read: BTreeMap<String, Vec<View>>,
     /// The kinds that the device, or the catalogue, does not have.
     absent: Vec<String>,
 }
@@ -120,9 +119,9 @@ impl Live {
         self.read.contains_key(kind)
     }
 
-    /// The text of every kind that was read.
-    pub(super) fn text(&self) -> String {
-        self.read.values().map(String::as_str).collect()
+    /// The views of every kind that was read.
+    pub(super) fn views(&self) -> Vec<View> {
+        self.read.values().flatten().cloned().collect()
     }
 
     /// Reads every object of a kind, or of each kind in a family such as
@@ -130,7 +129,7 @@ impl Live {
     /// kind that the adaptor cannot read, such as `sys dns` over REST, does not
     /// stop it.
     pub(super) fn load(&mut self, kind: &str, whole: bool) -> Result<(), String> {
-        let mut text = String::new();
+        let mut views = Vec::new();
         let members = members(kind);
         if members.is_empty() {
             self.absent.push(kind.to_owned());
@@ -138,11 +137,10 @@ impl Live {
         for one in members {
             match self.device.load(&Call::new(), Read::kind(&one)) {
                 Ok(view) => {
-                    let read = stanzas(&view);
-                    for field in &read.left_out {
+                    for field in unstructured(&view) {
                         eprintln!("warning: {}: {field} is not in the answer", self.name);
                     }
-                    text += &read.text;
+                    views.push(view);
                 }
                 Err(error) if absent(error.problem()) => self.absent.push(one),
                 Err(Error::Invalid(_)) if whole => self.absent.push(one),
@@ -152,7 +150,7 @@ impl Live {
                 }
             }
         }
-        self.read.insert(kind.to_owned(), text);
+        self.read.insert(kind.to_owned(), views);
         Ok(())
     }
 }
@@ -224,7 +222,127 @@ fn absent(problem: &Problem) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use f5q_query::objects::Supplied;
+    use f5q_query::runner::{QueryOptions, run_query};
+    use serde_json::json;
+
+    use super::super::remote::canned;
     use super::*;
+
+    /// The JSON answer of a query to one view, or to text.
+    fn answer(source: Result<View, &str>, query: &str) -> serde_json::Value {
+        let mut options = QueryOptions::default();
+        let text = match source {
+            Ok(view) => {
+                let views = Supplied::Device(vec![view]);
+                options.supplied.insert("d".to_owned(), views);
+                ""
+            }
+            Err(text) => text,
+        };
+        let sources = [("d".to_owned(), text.to_owned())];
+        let result = run_query(query, &sources, &options).unwrap();
+        let output = f5q_query::output::render(&result.values_per_file[0].1, "json").unwrap();
+        serde_json::from_str(&output).unwrap()
+    }
+
+    /// REST gives the values of these fields without their keys.
+    #[test]
+    fn a_virtual_server_is_the_same_from_each_source() {
+        let rest = canned::rest(
+            "ltm virtual",
+            &json!({
+                "name": "web", "partition": "Shop", "fullPath": "/Shop/web",
+                "destination": "/Shop/192.0.2.1:0", "source": "10.0.0.0/8", "enabled": true,
+                "description": "a \"b\" c",
+                "persist": [{ "name": "cookie", "partition": "Common", "tmDefault": "yes",
+                    "nameReference": { "link": "https://localhost/x" } }],
+                "sourceAddressTranslation": { "type": "snat", "pool": "/Common/out",
+                    "poolReference": { "link": "https://localhost/y" } },
+            }),
+        );
+        let settings = "description \"a \\\"b\\\" c\"\n destination Shop/192.0.2.1:0\n \
+             source 10.0.0.0/8\n persist {\n Common/cookie {\n default yes\n }\n }\n \
+             source-address-translation {\n pool Common/out\n type snat\n }\n";
+        let tmsh = format!("ltm virtual Shop/web {{\n enabled\n {settings}}}\n");
+        let text = tmsh
+            .replace(" enabled\n", "")
+            .replace("Shop/", "/Shop/")
+            .replace("Common/", "/Common/");
+        let query = ".ltm.virtual[] | [.name, .description, .destination, .source, .state, \
+             .persist, .\"source-address-translation\"]";
+        let expected = answer(Err(&text), query);
+        assert_eq!(expected[0][5], json!(["/Common/cookie { default yes }"]));
+        assert_eq!(answer(Ok(rest), query), expected);
+        let tmsh = canned::tmsh("ltm virtual", &tmsh);
+        assert_eq!(answer(Ok(tmsh), query), expected);
+    }
+
+    #[test]
+    fn the_state_of_a_field_tells_why_it_has_no_value() {
+        let states = |source, label: &str, fields: &[&str]| {
+            let states = fields
+                .iter()
+                .map(|name| format!("field_state(., \"{name}\")"));
+            let states = states.collect::<Vec<_>>().join(", ");
+            answer(source, &format!(".ltm.{label}[] | [{states}]"))
+        };
+        let pool = "ltm pool /Common/p {\n    monitor /Common/http\n}\n";
+        let fields = [
+            "monitor",
+            "load-balancing-mode",
+            "description",
+            "min-active-members",
+        ];
+        assert_eq!(
+            states(Err(pool), "pool", &fields),
+            json!([["stated", "default", "unset", "absent"]])
+        );
+        let item = json!({
+            "name": "p", "fullPath": "/Common/p", "monitor": "/Common/http",
+            "loadBalancingMode": "round-robin", "minActiveMembers": 0,
+        });
+        let rest = || Ok(canned::rest("ltm pool", &item));
+        assert_eq!(
+            states(rest(), "pool", &fields),
+            json!([["stated", "default", "unset", "stated"]])
+        );
+        let query = ".ltm.pool[].\"load-balancing-mode\"";
+        assert_eq!(answer(rest(), query), answer(Err(pool), query));
+
+        let node = |fqdn| {
+            let item = json!({ "name": "n", "fullPath": "/Common/n", "fqdn": fqdn });
+            canned::rest("ltm node", &item)
+        };
+        let named = node(json!({ "tmName": "www.example.net" }));
+        assert_eq!(unstructured(&named), ["ltm node fqdn".to_owned()].into());
+        assert_eq!(
+            states(Ok(named), "node", &["fqdn"]),
+            json!([["unstructured"]])
+        );
+        assert!(unstructured(&node(json!({ "addressFamily": "ipv4" }))).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_the_adaptor_drops_is_named() {
+        let item = json!({ "name": "p", "fullPath": "/Common/p", "controls": ["forwarding"] });
+        let lost = unstructured(&canned::rest("ltm policy", &item));
+        assert!(lost.contains("ltm policy controls"), "{lost:?}");
+    }
+
+    #[test]
+    fn an_object_of_a_device_names_its_source() {
+        let item = json!({ "name": "p", "fullPath": "/Common/p", "generation": 7 });
+        let query = ".ltm.pool[] | provenance(.)";
+        let rest = &answer(Ok(canned::rest("ltm pool", &item)), query)[0];
+        assert_eq!(
+            (&rest["source"], &rest["file"]),
+            (&json!("rest"), &json!(null))
+        );
+        assert!(rest["revision"].is_string(), "{rest}");
+        let tmsh = canned::tmsh("ltm pool", "ltm pool Common/p { }\n");
+        assert_eq!(answer(Ok(tmsh), query)[0]["source"], "tmsh");
+    }
 
     #[test]
     fn an_address_has_an_optional_user_and_port() {

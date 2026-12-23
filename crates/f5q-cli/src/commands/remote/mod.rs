@@ -15,6 +15,9 @@ pub mod rest;
 pub mod ssh;
 pub(super) mod stanza;
 
+#[cfg(test)]
+pub(super) mod canned;
+
 /// Render a file-I/O error in the `[Errno N] <strerror>: '<path>'` format.
 /// Used by `f5 push` for its missing-file / permission errors.
 #[must_use]

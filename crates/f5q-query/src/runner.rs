@@ -24,13 +24,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use bigip_conf::parser::parse_bigip_conf;
-
 use crate::ast::Expr;
-use crate::edit_plan::{AppliedSource, apply};
+use crate::edit_plan::{AppliedSource, EditPlan, apply};
 use crate::errors::QueryError;
 use crate::eval::{EvalContext, Root, Touched, evaluate_statement};
 use crate::inputs::{InputSpec, parse_input};
+use crate::objects::Supplied;
 use crate::value::Value;
 use crate::view::listed_partition;
 
@@ -77,6 +76,8 @@ pub struct QueryOptions {
     /// files, and two sources defining the same `(kind, full-path)` are
     /// refused. When `false` (the default) the query runs once per source.
     pub merge: bool,
+    /// For each URI, what the caller has read already.
+    pub supplied: HashMap<String, Supplied>,
     /// Records the kinds that the query looks at. See [`Touched`].
     pub touched: Option<Touched>,
 }
@@ -92,6 +93,7 @@ impl std::fmt::Debug for QueryOptions {
             .field("ucs_cert_reader", &self.ucs_cert_reader.is_some())
             .field("files_reader", &self.files_reader.is_some())
             .field("merge", &self.merge)
+            .field("supplied", &self.supplied.keys())
             .field("touched", &self.touched)
             .finish()
     }
@@ -151,16 +153,35 @@ fn filename_stem(uri: &str) -> String {
 
 /// Build a BIG-IP root for *uri* / *source* using the per-URI partition.
 fn build_root(uri: &str, source: &str, opts: &QueryOptions) -> std::rc::Rc<Root> {
-    let partition = match opts.partitions.get(uri) {
-        Some(partition) => partition.clone(),
-        None => listed_partition(source).unwrap_or_else(|| "Common".to_owned()),
-    };
-    let config = parse_bigip_conf(source, &partition);
-    let mut root = Root::bigip(uri, source, config);
+    let given = opts.partitions.get(uri).cloned();
+    let partition_given = given.is_some();
+    let partition = given
+        .or_else(|| listed_partition(source))
+        .unwrap_or_else(|| "Common".to_owned());
+    let mut root = Root::bigip(uri, source, partition);
     if let Some(root) = Rc::get_mut(&mut root) {
         root.touched.clone_from(&opts.touched);
+        root.partition_given = partition_given;
+        root.supplied = match opts.supplied.get(uri) {
+            // After an edit the archive is not the source any more.
+            Some(Supplied::Archive(set)) if set.text() != source => None,
+            supplied => supplied.cloned(),
+        };
     }
     root
+}
+
+/// Applies the edits to the text of each source. A device has no text.
+fn apply_edits(
+    plan: &EditPlan,
+    sources: &HashMap<String, String>,
+    opts: &QueryOptions,
+) -> Result<HashMap<String, AppliedSource>, QueryError> {
+    let device = |uri: &str| matches!(opts.supplied.get(uri), Some(Supplied::Device(_)));
+    if plan.uris().any(device) {
+        return Err(QueryError::edit("a query cannot change a device"));
+    }
+    apply(plan, sources)
 }
 
 /// Parse every structured side-input into a JSON-backed [`Root`] keyed by
@@ -294,7 +315,7 @@ pub fn run_query(
                 root,
                 named_roots,
                 bindings: HashMap::new(),
-                edits: crate::edit_plan::EditPlan::new(),
+                edits: EditPlan::new(),
                 probes_enabled: opts.enable_probes,
                 ca_bundle: opts.ca_bundle.clone(),
                 ucs_cert_reader: opts.ucs_cert_reader.clone(),
@@ -312,7 +333,7 @@ pub fn run_query(
                 // folds into `current_source` and is written at end-of-URI.
                 let mut sources_now: HashMap<String, String> = sources.iter().cloned().collect();
                 sources_now.insert(uri.clone(), current_source.clone());
-                let applied = apply(&ctx.edits, &sources_now)?;
+                let applied = apply_edits(&ctx.edits, &sources_now, opts)?;
                 if let Some(self_applied) = applied.get(uri) {
                     current_source.clone_from(&self_applied.new_source);
                     accumulated_field_edits += self_applied.field_edits;
@@ -464,18 +485,19 @@ fn detect_collisions(roots: &[Rc<crate::eval::Root>]) -> Result<(), QueryError> 
     let mut collisions: Vec<(String, String, String, String)> = Vec::new();
 
     for root in roots {
+        let config = root.typed_config();
         // Build (field_index, table_name, full_path) rows for this root, then
         // stable-sort by field_index so typed tables (low index) precede
         // generic_objects (529) while preserving source order within a field.
         let mut rows: Vec<(u32, &str, &str)> = Vec::new();
-        for placed in &root.config.objects {
+        for placed in &config.objects {
             rows.push((
                 collision_field_index(placed.table_name),
                 placed.table_name,
                 placed.full_path.as_str(),
             ));
         }
-        for (key, _obj) in &root.config.generic_objects {
+        for (key, _obj) in &config.generic_objects {
             rows.push((
                 collision_field_index("generic_objects"),
                 "generic_objects",
@@ -587,7 +609,7 @@ fn run_query_merged(
         if plan.has_edits() {
             attempted_mutation = true;
             let sources_now: HashMap<String, String> = current_sources.iter().cloned().collect();
-            let applied_per = apply(&plan, &sources_now)?;
+            let applied_per = apply_edits(&plan, &sources_now, opts)?;
             for (uri, applied) in &applied_per {
                 if let Some(entry) = current_sources.iter_mut().find(|(u, _)| u == uri) {
                     entry.1.clone_from(&applied.new_source);
@@ -630,13 +652,13 @@ fn eval_merge_statement(
     opts: &QueryOptions,
     accumulated_values: &mut Vec<Value>,
 ) -> Result<crate::edit_plan::EditPlan, QueryError> {
-    let mut plan = crate::edit_plan::EditPlan::new();
+    let mut plan = EditPlan::new();
     for root in step_roots {
         let mut ctx = EvalContext {
             root: Rc::clone(root),
             named_roots: named_roots.clone(),
             bindings: HashMap::new(),
-            edits: crate::edit_plan::EditPlan::new(),
+            edits: EditPlan::new(),
             probes_enabled: opts.enable_probes,
             ca_bundle: opts.ca_bundle.clone(),
             ucs_cert_reader: opts.ucs_cert_reader.clone(),

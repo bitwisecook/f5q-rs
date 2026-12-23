@@ -16,6 +16,7 @@ mod https;
 #[path = "sources/ssh.rs"]
 mod ssh;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -145,19 +146,28 @@ fn answers(input: &str, stdin: &[u8]) -> Value {
 }
 
 fn checkout_ucs() -> Vec<u8> {
-    archive("config/bigip.conf", CHECKOUT)
+    archive(&[
+        ("config/ucs_version", "Product BIG-IP\n"),
+        ("config/bigip.conf", CHECKOUT),
+    ])
 }
 
-/// A gzip tar with one member, which is the form of a UCS and of a `QKView`.
-fn archive(member: &str, text: &str) -> Vec<u8> {
+fn checkout_qkview() -> Vec<u8> {
+    archive(&[("config/bigip.conf", CHECKOUT)])
+}
+
+/// A gzip tar, which is the form of a UCS and of a `QKView`.
+fn archive(members: &[(&str, &str)]) -> Vec<u8> {
     let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut archive = tar::Builder::new(gzip);
-    let mut header = tar::Header::new_gnu();
-    header.set_size(text.len() as u64);
-    header.set_mode(0o644);
-    archive
-        .append_data(&mut header, member, text.as_bytes())
-        .unwrap();
+    for (member, text) in members {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(text.len() as u64);
+        header.set_mode(0o644);
+        archive
+            .append_data(&mut header, member, text.as_bytes())
+            .unwrap();
+    }
     archive.into_inner().unwrap().finish().unwrap()
 }
 
@@ -228,7 +238,7 @@ fn scf_ucs_and_qkview_answer_every_query_alike() {
     let scf = scratch.write("bigip.conf", CHECKOUT.as_bytes());
     let archive = checkout_ucs();
     let ucs = scratch.write("bigip.ucs", &archive);
-    let qkview = scratch.write("bigip.qkview", &archive);
+    let qkview = scratch.write("bigip.qkview", &checkout_qkview());
     let expected = answers(&scf, b"");
     check_golden("text.json", &expected);
     for (input, stdin) in [
@@ -291,19 +301,63 @@ fn the_source_of_an_object_is_the_input_and_not_the_archive_member() {
     }
 }
 
-/// The file of a partition gives no partition to a name without one.
+/// The fields of an object keep the file and the digest of their archive.
 #[test]
-fn an_unqualified_name_in_a_partition_file_is_read_as_common() {
+fn an_object_keeps_the_file_and_digest_of_its_archive() {
+    let scratch = Scratch::new();
+    let bytes = checkout_ucs();
+    let ucs = scratch.write("bigip.ucs", &bytes);
+    let scf = scratch.write("bigip.conf", CHECKOUT.as_bytes());
+    let digest = |bytes: &[u8]| {
+        let options = bigip_archive::open::Options::default();
+        bigip_archive::open::open(bytes, &options).unwrap().sha256
+    };
+    let from = |input: &str| -> Value {
+        let query = ".ltm.pool[\"/Shop/blue\"].members[] | provenance(.)";
+        let run = f5(&["query", "--json", query, input], b"", &scratch.0);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        serde_json::from_str::<Value>(&run.stdout).unwrap()[0].take()
+    };
+    assert_eq!(
+        from(&ucs),
+        json!({ "source": "archive", "file": "config/bigip.conf",
+            "revision": digest(&bytes), "complete": true })
+    );
+    assert_eq!(
+        from(&scf),
+        json!({ "source": "text", "file": null,
+            "revision": digest(CHECKOUT.as_bytes()), "complete": true })
+    );
+}
+
+/// A `QKView` can leave data out, so it does not prove that a field is empty.
+#[test]
+fn a_field_that_a_qkview_leaves_out_is_unknown() {
+    let scratch = Scratch::new();
+    let ucs = scratch.write("bigip.ucs", &checkout_ucs());
+    let qkview = scratch.write("bigip.qkview", &checkout_qkview());
+    let query = ".ltm.pool[\"/Shop/green\"] | [field_state(., \"description\"), .description]";
+    for (input, expected) in [(&ucs, "unset"), (&qkview, "unknown")] {
+        let run = f5(&["query", "--json", query, input], b"", &scratch.0);
+        let output: Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(output, json!([[expected, ""]]), "{input}");
+    }
+}
+
+/// The file of a partition gives its partition to a name without one, unless the
+/// user gives another.
+#[test]
+fn an_unqualified_name_in_a_partition_file_has_that_partition() {
     let scratch = Scratch::new();
     let member = "config/partitions/Shop/bigip.conf";
-    let ucs = scratch.write("bigip.ucs", &archive(member, "ltm pool bare { }\n"));
+    let ucs = scratch.write("bigip.ucs", &archive(&[(member, "ltm pool bare { }\n")]));
     let query = ".ltm.pool[].\"full-path\"";
     let run = f5(&["query", "--raw", query, &ucs], b"", &scratch.0);
-    assert_eq!((run.code, run.stdout.as_str()), (0, "/Common/bare\n"));
-    let shop = format!("{ucs}=Shop");
-    let args = ["query", "--raw", "--partition", &shop, query, &ucs];
-    let run = f5(&args, b"", &scratch.0);
     assert_eq!((run.code, run.stdout.as_str()), (0, "/Shop/bare\n"));
+    let other = format!("{ucs}=Other");
+    let args = ["query", "--raw", "--partition", &other, query, &ucs];
+    let run = f5(&args, b"", &scratch.0);
+    assert_eq!((run.code, run.stdout.as_str()), (0, "/Other/bare\n"));
 }
 
 #[test]
@@ -459,6 +513,100 @@ fn a_device_answers_the_queries_over_rest_and_tmsh() {
         })
         .collect();
     check_golden("device.json", &Value::from(captured));
+}
+
+/// The projected fields of the objects that a query gives, by the name of the
+/// object, each with its state.
+fn fields(input: &str, query: &str) -> BTreeMap<String, BTreeMap<String, (Value, String)>> {
+    let read = |query: &str| -> Value {
+        let run = ask(input, query);
+        assert_eq!(run.code, 0, "{input} {query}: {}", run.stderr);
+        serde_json::from_str(&run.stdout).unwrap()
+    };
+    let objects = read(query);
+    let objects = objects.as_array().unwrap();
+    let names: Vec<&String> = objects[0]["fields"].as_object().unwrap().keys().collect();
+    let states: Vec<_> = names
+        .iter()
+        .map(|name| format!("field_state(., \"{name}\")"))
+        .collect();
+    let states = read(&format!("{query} | [{}]", states.join(", ")));
+    let mut read = BTreeMap::new();
+    for (object, states) in objects.iter().zip(states.as_array().unwrap()) {
+        let states = names.iter().enumerate().map(|(place, name)| {
+            let state = states[place].as_str().unwrap().to_owned();
+            ((*name).clone(), (object["fields"][*name].clone(), state))
+        });
+        let path = object["full-path"].as_str().unwrap().to_owned();
+        read.insert(path, states.collect());
+    }
+    read
+}
+
+/// An archive, REST and tmsh give the same fields. REST can also state a value
+/// that the catalogue does not know as the default, and the archive then says
+/// that the field is absent.
+#[test]
+fn an_archive_and_a_device_give_the_same_projection() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let device = ssh::Endpoint::start();
+    let rest = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let tmsh = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
+    let scratch = Scratch::new();
+    let ucs = scratch.write("bigip.ucs", &checkout_ucs());
+    let mut only_rest = BTreeSet::new();
+    for query in [
+        ".ltm.virtual[]",
+        ".ltm.pool[]",
+        ".ltm.pool[].members[]",
+        ".ltm.node[]",
+        ".ltm.rule[]",
+        ".ltm.monitor[]",
+    ] {
+        let archive = fields(&ucs, query);
+        assert_eq!(fields(&tmsh, query), archive, "{query}");
+        let rest = fields(&rest, query);
+        for (path, expected) in &archive {
+            let Some(found) = rest.get(path) else {
+                panic!("{query}: no {path} over REST");
+            };
+            for (name, (value, state)) in expected {
+                // The members have a query of their own.
+                if query == ".ltm.pool[]" && name == "members" {
+                    continue;
+                }
+                let (rest_value, rest_state) = &found[name];
+                if state == "absent" && rest_state == "stated" {
+                    only_rest.insert(format!("{query} {name} {rest_value}"));
+                    continue;
+                }
+                // The answer of REST has the empty list.
+                if state == "absent" && rest_state == "unset" {
+                    assert_eq!(rest_value, value, "{query} {path} {name}");
+                    continue;
+                }
+                assert_eq!(
+                    (rest_value, rest_state),
+                    (value, state),
+                    "{query} {path} {name}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        Vec::from_iter(only_rest),
+        [
+            r#".ltm.node[] connection-limit "0""#,
+            r#".ltm.pool[] allow-nat "yes""#,
+            r#".ltm.pool[] min-active-members "0""#,
+            r#".ltm.pool[].members[] connection-limit "0""#,
+            r#".ltm.pool[].members[] rate-limit "disabled""#,
+            r#".ltm.virtual[] address-status "yes""#,
+            r#".ltm.virtual[] auto-lasthop "default""#,
+            r#".ltm.virtual[] mask "255.255.255.255""#,
+            r#".ltm.virtual[] translate-address "enabled""#,
+        ]
+    );
 }
 
 /// A walk of the links can end at any kind, so it reads every kind.

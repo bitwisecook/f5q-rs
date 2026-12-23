@@ -5,13 +5,14 @@
 //!
 //! A saved configuration leaves out each default. REST and `all-properties`
 //! state them, so a value that equals the catalogue default is left out here
-//! too. Then a query gives the same answer for each source.
+//! too. Only `pull` writes this text. A query reads the fields of the view.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use bigip_conf_tree::objects::quote;
 use bigip_object::{Field, FieldState, Form, Object, Schema, Value, View};
+use f5q_query::facts::rooted;
 use f5q_query::projection::fields_of;
 
 /// The text of every object of a view, and the fields that it leaves out.
@@ -81,7 +82,7 @@ impl Stanzas {
                     line.ok()
                 }
                 (FieldState::Opaque(text), _) if text.trim() != "none" => {
-                    Some(format!("{name} {}", rooted(text, object)))
+                    Some(format!("{name} {}", rooted(text, object.view())))
                 }
                 _ => None,
             };
@@ -148,14 +149,14 @@ fn stated(object: Object<'_>, field: &Field, value: &Value) -> Option<String> {
         }
         (Form::Monitors(_), value) => value.to_string(),
         (_, Value::Text(text)) if text.starts_with('{') && text.ends_with('}') => {
-            rooted(text, object)
+            rooted(text, object.view())
         }
         // The catalogue has some links as text, so the adaptor leaves the path
         // that tmsh wrote. A description is not a path.
         (Form::Text, Value::Text(text))
             if &*field.name != "description" && !text.contains(char::is_whitespace) =>
         {
-            quote(&rooted(text, object)).into_owned()
+            quote(&rooted(text, object.view())).into_owned()
         }
         (_, value) => quote(&value.to_string()).into_owned(),
     };
@@ -224,28 +225,6 @@ fn named(object: Object<'_>, field: &str) -> bool {
     fields_of(object.kind().as_str()).contains_key(field)
 }
 
-/// tmsh writes a path relative to `/`, such as `Common/http`, also in text that
-/// the adaptor does not read.
-fn rooted(text: &str, object: Object<'_>) -> String {
-    let partitions: BTreeSet<&str> = object
-        .view()
-        .objects()
-        .filter_map(Object::partition)
-        .chain(["Common"])
-        .collect();
-    let mut out = String::with_capacity(text.len());
-    for word in text.split_inclusive(char::is_whitespace) {
-        let relative = word
-            .split_once('/')
-            .is_some_and(|(first, _)| partitions.contains(first));
-        if relative {
-            out.push('/');
-        }
-        out.push_str(word);
-    }
-    out
-}
-
 fn kebab(rest: &str) -> String {
     let mut out = String::with_capacity(rest.len() + 4);
     for letter in rest.chars() {
@@ -259,55 +238,17 @@ fn kebab(rest: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bigip_control::blocking::{Adaptor, Providers};
-    use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
-    use bigip_control::transport::{
-        Connection, HttpExchange, HttpReply, HttpRequest, TmshCarrier, TmshReply, TmshRequest,
-    };
-    use bigip_control::{Call, Problem, Read};
+    use super::super::canned;
     use serde_json::json;
 
     use super::*;
 
-    /// Gives the same reply to each request.
-    #[derive(Clone, Debug)]
-    struct Always(String);
-
-    impl HttpExchange for Always {
-        fn exchange(&self, _: &Call, _: &HttpRequest) -> Result<HttpReply, Problem> {
-            Ok(HttpReply {
-                status: 200,
-                headers: vec![],
-                body: self.0.clone().into_bytes(),
-            })
-        }
-    }
-
-    impl TmshCarrier for Always {
-        fn run(&self, _: &Call, _: &TmshRequest) -> Result<TmshReply, Problem> {
-            Ok(TmshReply {
-                stdout: self.0.clone(),
-                stderr: String::new(),
-                exit: Some(0),
-            })
-        }
-    }
-
     fn rest(kind: &str, item: &serde_json::Value) -> Stanzas {
-        let words = kind.replace(' ', ":");
-        let last = kind.rsplit(' ').next().unwrap();
-        let page = json!({ "kind": format!("tm:{words}:{last}collectionstate"), "items": [item] });
-        let driver = RestDriver::new(Connection::exchange(Always(page.to_string())));
-        let adaptor = Adaptor::open([("d", driver)], Providers::in_memory()).unwrap();
-        let device = adaptor.device("d").unwrap();
-        stanzas(&device.load(&Call::new(), Read::kind(kind)).unwrap())
+        stanzas(&canned::rest(kind, item))
     }
 
     fn tmsh(kind: &str, text: &str) -> Stanzas {
-        let driver = TmshDriver::new(Connection::tmsh(Always(text.to_owned())));
-        let adaptor = Adaptor::open([("d", driver)], Providers::in_memory()).unwrap();
-        let device = adaptor.device("d").unwrap();
-        stanzas(&device.load(&Call::new(), Read::kind(kind)).unwrap())
+        stanzas(&canned::tmsh(kind, text))
     }
 
     #[test]

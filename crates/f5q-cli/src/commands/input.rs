@@ -1,0 +1,148 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! The files that a query reads. An archive stays open, so the engine gets its
+//! files and not only their text.
+
+use std::cell::OnceCell;
+use std::fmt::Write as _;
+use std::io::Read as _;
+use std::path::Path;
+use std::rc::Rc;
+
+use bigip_archive::{ConfigSet, UcsError, is_pgp_bytes, is_ucs_bytes, open, ucs_archive_to_scf};
+use bigip_conf::input::{PassphraseOptions, PathError, read_path, resolve_passphrase};
+
+pub(super) struct Input {
+    pub uri: String,
+    pub source: String,
+    pub archive: Option<Rc<ConfigSet>>,
+}
+
+/// Reads a file, or the standard input for `-`. `strict` refuses text that is
+/// not UTF-8.
+pub(super) fn read_input(
+    path: &str,
+    strict: bool,
+    options: &PassphraseOptions,
+) -> Result<Input, PathError> {
+    let stdin = path == "-";
+    let suffix = Path::new(path).extension();
+    let archive_name = suffix.is_some_and(|suffix| {
+        ["ucs", "qkview"]
+            .iter()
+            .any(|s| suffix.eq_ignore_ascii_case(s))
+    });
+    let raw = if stdin {
+        let mut raw = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut raw)
+            .map_err(|error| PathError::Io(format!("failed to read stdin: {error}")))?;
+        raw
+    } else {
+        // `read_path` gives the error of a file that does not open.
+        std::fs::read(path).unwrap_or_default()
+    };
+    let (uri, label) = if stdin {
+        ("stdin://input".to_owned(), "stdin")
+    } else {
+        (String::new(), path)
+    };
+    if is_pgp_bytes(&raw) || (is_ucs_bytes(&raw) && (stdin || archive_name)) {
+        let uri = if stdin { uri } else { file_uri(path)? };
+        return read_archive(uri, &raw, label, options);
+    }
+    if stdin {
+        let source = match String::from_utf8(raw) {
+            Ok(text) => text,
+            Err(error) if strict => {
+                let error = error.utf8_error();
+                return Err(PathError::Io(format!("invalid UTF-8 in input: {error}")));
+            }
+            Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+        };
+        return Ok(Input {
+            uri,
+            source,
+            archive: None,
+        });
+    }
+    let (uri, source) = read_path(path, strict, options)?;
+    Ok(Input {
+        uri,
+        source,
+        archive: None,
+    })
+}
+
+fn read_archive(
+    uri: String,
+    raw: &[u8],
+    label: &str,
+    options: &PassphraseOptions,
+) -> Result<Input, PathError> {
+    // A person who types the passphrase does so once.
+    let passphrase = OnceCell::new();
+    let provider = || {
+        let resolve = || resolve_passphrase(options).map_err(|error| error.0);
+        passphrase.get_or_init(resolve).clone().map_err(UcsError)
+    };
+    let open_options = open::Options {
+        passphrase: Some(&provider),
+        ..open::Options::default()
+    };
+    // The adaptor refuses an archive that is not all UTF-8, or that is over a
+    // limit. Its text can still answer a query.
+    let archive = open::open(raw, &open_options).ok().map(Rc::new);
+    let source = match &archive {
+        Some(archive) => archive.text(),
+        None => ucs_archive_to_scf(raw, &provider, false, label)?,
+    };
+    Ok(Input {
+        uri,
+        source,
+        archive,
+    })
+}
+
+/// The URI that [`read_path`] gives to a file.
+fn file_uri(path: &str) -> Result<String, PathError> {
+    let path = std::fs::canonicalize(path).map_err(|_| PathError::NotAFile(path.to_owned()))?;
+    let mut uri = "file://".to_owned();
+    for byte in path.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || b"/_.-~".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    Ok(uri)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An open archive has the URI and text that every other command sees.
+    #[test]
+    fn an_archive_reads_as_it_does_for_the_other_commands() {
+        let id = std::process::id();
+        let directory = std::env::temp_dir().join(format!("f5q-input-{id}"));
+        std::fs::create_dir_all(&directory).unwrap();
+        let options = PassphraseOptions {
+            explicit: Some("correct horse battery staple".to_owned()),
+            ..PassphraseOptions::default()
+        };
+        for name in ["sample.ucs", "sample-encrypted.ucs", "ucs-cert-sample.ucs"] {
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+            let path = directory.join(format!("a b~é {name}"));
+            std::fs::copy(fixture.join(name), &path).unwrap();
+            let path = path.to_str().unwrap();
+            let input = read_input(path, false, &options).unwrap();
+            assert!(input.archive.is_some(), "{name}");
+            let expected = read_path(path, false, &options).unwrap();
+            assert_eq!((input.uri, input.source), expected, "{name}");
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}

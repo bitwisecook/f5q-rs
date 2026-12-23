@@ -32,6 +32,8 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use tcl_core_types::RecursionLimit;
 
+use crate::facts::FieldStatus;
+use crate::objects::Provenance;
 use crate::projection::Container;
 
 /// Maximum nesting depth every recursive `Value`-tree walker in this crate
@@ -102,11 +104,15 @@ impl PathRef {
 /// maps the same keys to byte ranges so the edit planner can rewrite a
 /// single property in place; the whole-stanza `stanza_slot` is captured
 /// separately for SCF output and identity-field writes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ObjectRef {
     pub kind: String,
     pub full_path: String,
     pub fields: IndexMap<String, Value>,
+    /// How much the source knows about each field.
+    pub statuses: IndexMap<String, FieldStatus>,
+    /// Where the facts come from. A part has those of its owner.
+    pub provenance: Option<Provenance>,
     pub field_slots: IndexMap<String, FieldSlot>,
     pub stanza_slot: Option<FieldSlot>,
     /// Back-pointer URI used by `refs()` / `referenced_by()`.

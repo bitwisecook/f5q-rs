@@ -25,7 +25,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bigip_conf::parser::parse_bigip_conf;
 use f5q_query::eval::Root;
 use f5q_query::projection::root_container;
 use f5q_query::value::Value;
@@ -391,8 +390,7 @@ fn collect_refs(property: &str, value: &Value, out: &mut BTreeSet<(String, Strin
 fn observed_targets() -> BTreeMap<String, BTreeSet<(String, String)>> {
     let mut out: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
     for (name, source) in FIXTURES {
-        let config = parse_bigip_conf(source, "Common");
-        let root = Root::bigip(*name, (*source).to_owned(), config);
+        let root = Root::bigip(*name, (*source).to_owned(), "Common");
         let Value::Container(container) = root_container(&root) else {
             panic!("{name}: a BIG-IP root must project a container");
         };

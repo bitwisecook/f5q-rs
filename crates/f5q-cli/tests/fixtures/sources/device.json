@@ -440,7 +440,7 @@
               }
             }
           ],
-          "description": "Checkout \\\"blue\\\" (live?)",
+          "description": "Checkout \"blue\" (live?)",
           "min-active-members": "0",
           "min-up-members": "",
           "service-down-action": "",
@@ -628,7 +628,7 @@
               }
             }
           ],
-          "description": "Checkout \\\"blue\\\" (live?)",
+          "description": "Checkout \"blue\" (live?)",
           "min-active-members": "",
           "min-up-members": "",
           "service-down-action": "",
@@ -783,7 +783,7 @@
           "name": "web2",
           "full-path": "/Common/web2",
           "address": "10.3.29.11",
-          "description": "second \\\"spare\\\" server",
+          "description": "second \"spare\" server",
           "monitor": "/Common/icmp",
           "state": "",
           "connection-limit": "0",
@@ -833,7 +833,7 @@
           "name": "web2",
           "full-path": "/Common/web2",
           "address": "10.3.29.11",
-          "description": "second \\\"spare\\\" server",
+          "description": "second \"spare\" server",
           "monitor": "/Common/icmp",
           "state": "",
           "connection-limit": "",

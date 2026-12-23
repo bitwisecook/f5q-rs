@@ -10,8 +10,11 @@
 use std::collections::{BTreeSet, HashSet};
 
 use bigip_conf::graph::{registry_kind, top};
-use bigip_conf_tree::{ltm, objects::read_objects, tmsh};
+use bigip_conf_tree::objects::{analyse_code, read_objects};
+use bigip_conf_tree::{ltm, tmsh};
 use bigip_object::{Coverage, Input, Object, Schema, View};
+
+use crate::facts::native_inputs;
 
 /// Configuration text, with the partition of a name that has none.
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +22,13 @@ pub struct TextSource<'a> {
     pub uri: &'a str,
     pub text: &'a str,
     pub partition: &'a str,
+}
+
+/// One source of a graph.
+#[derive(Clone, Copy, Debug)]
+pub enum GraphSource<'a> {
+    Text(TextSource<'a>),
+    Device(&'a View),
 }
 
 /// The partition of the names without one in `tmsh list` output.
@@ -67,10 +77,25 @@ pub struct ObjectGraph(View);
 /// definition stays.
 #[must_use]
 pub fn read_view(sources: &[TextSource<'_>]) -> (View, Vec<String>) {
+    let sources: Vec<_> = sources.iter().copied().map(GraphSource::Text).collect();
+    read_sources(&sources)
+}
+
+fn read_sources(sources: &[GraphSource<'_>]) -> (View, Vec<String>) {
     let schema = ltm::schema();
     let mut inputs = Vec::new();
     let mut complete = true;
     for source in sources {
+        let source = match source {
+            GraphSource::Text(source) => source,
+            GraphSource::Device(view) => {
+                let mut read = native_inputs(view);
+                analyse_code(&mut read);
+                inputs.extend(read);
+                complete = false;
+                continue;
+            }
+        };
         let folder = format!("/{}", source.partition.trim_matches('/'));
         let read = read_objects(source.text, &folder, &schema).in_file(source.uri);
         complete &= read.complete;
@@ -109,10 +134,10 @@ fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
 }
 
 impl ObjectGraph {
-    /// The graph of text sources that form one namespace.
+    /// The graph of sources that form one namespace.
     #[must_use]
-    pub fn read(sources: &[TextSource<'_>]) -> Self {
-        Self(read_view(sources).0)
+    pub fn of(sources: &[GraphSource<'_>]) -> Self {
+        Self(read_sources(sources).0)
     }
 
     /// The view that holds the objects.

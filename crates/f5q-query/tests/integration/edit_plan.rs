@@ -162,3 +162,37 @@ fn multi_statement_chain_sees_post_edit_source() {
     assert!(!applied.new_source.contains("/Common/a"));
     assert_eq!(applied.field_edits, 2);
 }
+
+/// A value reads without its backslashes, and an edit writes them again.
+#[test]
+fn an_edit_keeps_the_escapes_of_a_value() {
+    let edit = |written: &str, change: &str| {
+        let source = format!("ltm pool /Common/p {{\n    description {written}\n}}\n");
+        let query = format!(".ltm.pool[].description |= {change}");
+        let result = run_query(&query, &[("p.conf".into(), source)], &opts()).unwrap();
+        let text = &result.edits_per_file[0].1.new_source;
+        let line = text.lines().nth(1).unwrap().trim();
+        line.strip_prefix("description ").unwrap().to_owned()
+    };
+    let shop = r#"sub("shop", "store")"#;
+    assert_eq!(
+        edit(r#""the \"blue\" shop (live\?)""#, shop),
+        r#""the \"blue\" store (live\?)""#
+    );
+    assert_eq!(edit(r#""a shop?""#, shop), r#""a store?""#);
+    assert_eq!(edit(r#""C:\\\\shop""#, shop), r#""C:\\\\store""#);
+    assert_eq!(edit(r"C:\\shop", shop), r#""C:\\store""#);
+}
+
+#[test]
+fn an_edit_after_a_long_character_is_in_the_right_place() {
+    let source = "ltm node /Common/n {\n    description \"caf\u{e9} \u{2713}\"\n}\n\
+                  ltm pool /Common/p {\n    members {\n        /Common/n:80 {\n            \
+                  address 192.0.2.1\n            ratio 2\n        }\n    }\n}\n";
+    let query = ".ltm.pool[].members[].ratio = 3";
+    let result = run_query(query, &[("p.conf".into(), source.into())], &opts()).unwrap();
+    assert_eq!(
+        result.edits_per_file[0].1.new_source,
+        source.replace("ratio 2", "ratio 3")
+    );
+}

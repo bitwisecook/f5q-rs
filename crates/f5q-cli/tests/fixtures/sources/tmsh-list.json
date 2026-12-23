@@ -5,10 +5,10 @@
     "fields": {
       "name": "__tcl_lsp_probe_fu21_s4f_vs",
       "full-path": "/Common/__tcl_lsp_probe_fu21_s4f_vs",
-      "destination": "192.168.9.24:19954",
-      "pool": "__tcl_lsp_probe_fu21_s4f_pa",
+      "destination": "/Common/192.168.9.24:19954",
+      "pool": "/Common/__tcl_lsp_probe_fu21_s4f_pa",
       "rules": [
-        "__tcl_lsp_probe_fu21_s4f_rule"
+        "/Common/__tcl_lsp_probe_fu21_s4f_rule"
       ],
       "profiles": [
         "http { }",

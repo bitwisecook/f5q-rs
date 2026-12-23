@@ -33,22 +33,16 @@
     "    members {",
     "        /Common/web1:8443 {",
     "            address 10.3.29.10",
-    "            connection-limit 0",
     "            priority-group 10",
-    "            rate-limit disabled",
     "            ratio 2",
     "            session monitor-enabled",
     "        }",
     "        /Common/web2:8443 {",
     "            address 10.3.29.11",
-    "            connection-limit 0",
-    "            rate-limit disabled",
     "            session monitor-enabled",
     "        }",
     "        /Shop/2001:db8::99%5.8443 {",
     "            address 2001:db8::99%5",
-    "            connection-limit 0",
-    "            rate-limit disabled",
     "            session monitor-enabled",
     "        }",
     "    }",
@@ -60,8 +54,6 @@
     "    members {",
     "        /Shop/v6:8443 {",
     "            address 2001:db8::11%5",
-    "            connection-limit 0",
-    "            rate-limit disabled",
     "            session monitor-enabled",
     "        }",
     "    }",
@@ -331,8 +323,8 @@
                   "state": "",
                   "ratio": "2",
                   "priority-group": "10",
-                  "connection-limit": "0",
-                  "rate-limit": "disabled"
+                  "connection-limit": "",
+                  "rate-limit": ""
                 }
               },
               {
@@ -347,8 +339,8 @@
                   "state": "",
                   "ratio": "",
                   "priority-group": "",
-                  "connection-limit": "0",
-                  "rate-limit": "disabled"
+                  "connection-limit": "",
+                  "rate-limit": ""
                 }
               },
               {
@@ -363,12 +355,12 @@
                   "state": "",
                   "ratio": "",
                   "priority-group": "",
-                  "connection-limit": "0",
-                  "rate-limit": "disabled"
+                  "connection-limit": "",
+                  "rate-limit": ""
                 }
               }
             ],
-            "description": "Checkout \\\"blue\\\" (live?)",
+            "description": "Checkout \"blue\" (live?)",
             "min-active-members": "0",
             "min-up-members": "",
             "service-down-action": "",
@@ -420,8 +412,8 @@
                   "state": "",
                   "ratio": "",
                   "priority-group": "",
-                  "connection-limit": "0",
-                  "rate-limit": "disabled"
+                  "connection-limit": "",
+                  "rate-limit": ""
                 }
               }
             ],
@@ -523,7 +515,7 @@
             "name": "web2",
             "full-path": "/Common/web2",
             "address": "10.3.29.11",
-            "description": "second \\\"spare\\\" server",
+            "description": "second \"spare\" server",
             "monitor": "/Common/icmp",
             "state": "",
             "connection-limit": "0",

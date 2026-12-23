@@ -24,18 +24,23 @@
     clippy::needless_pass_by_value
 )]
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 
-use bigip_conf::parser::BigipConfig;
+use bigip_archive::ConfigSet;
+use bigip_conf::parser::{BigipConfig, parse_bigip_conf};
+use bigip_conf_tree::objects::quote;
+use bigip_object::View;
 
 use crate::ast::{Expr, LitValue, PathStep};
 use crate::builtins::{self, Builtin};
 use crate::errors::QueryError;
+use crate::objects::{Objects, Supplied};
 use crate::projection;
 use crate::value::{self, ObjectRef, PathRef, Value};
-use crate::view::{ObjectGraph, TextSource};
+use crate::view::{GraphSource, ObjectGraph, TextSource};
 
 /// The per-file evaluation root.
 ///
@@ -47,8 +52,15 @@ pub struct Root {
     pub uri: String,
     pub source: String,
     pub json_value: Option<Value>,
-    /// The parsed BIG-IP configuration (empty for JSON roots).
-    pub config: BigipConfig,
+    /// The partition of a name that has none.
+    pub partition: String,
+    /// Whether the user gave the partition, so it replaces that of each file
+    /// of an archive.
+    pub(crate) partition_given: bool,
+    /// What the caller read already, in place of the text.
+    pub(crate) supplied: Option<Supplied>,
+    /// The objects, from the adaptor. See [`objects`](Root::objects).
+    pub(crate) objects: OnceCell<Objects>,
     /// Lazily built `(kind, full-path) -> ObjectRef` cache. Port of
     /// `Root._object_cache`; the compound key disambiguates objects that
     /// share a full-path across kinds.
@@ -107,8 +119,8 @@ impl MergedView {
             return Rc::clone(g);
         }
         let live = self.roots();
-        let sources: Vec<TextSource<'_>> = live.iter().map(|root| root.text_source()).collect();
-        let graph = Rc::new(ObjectGraph::read(&sources));
+        let sources: Vec<_> = live.iter().flat_map(|root| root.graph_sources()).collect();
+        let graph = Rc::new(ObjectGraph::of(&sources));
         *self.graph.borrow_mut() = Some(Rc::clone(&graph));
         graph
     }
@@ -131,7 +143,10 @@ impl Root {
             uri: uri.into(),
             source: String::new(),
             json_value: Some(value),
-            config: BigipConfig::default(),
+            partition: String::new(),
+            partition_given: false,
+            supplied: None,
+            objects: OnceCell::new(),
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
@@ -140,18 +155,22 @@ impl Root {
     }
 
     /// Build a BIG-IP-backed root — `.` resolves to the synthetic
-    /// `<root>` container over the parsed *config*.
+    /// `<root>` container over the objects in the text. *partition* is that
+    /// of a name without one.
     #[must_use]
     pub fn bigip(
         uri: impl Into<String>,
         source: impl Into<String>,
-        config: BigipConfig,
+        partition: impl Into<String>,
     ) -> Rc<Root> {
         Rc::new(Root {
             uri: uri.into(),
             source: source.into(),
             json_value: None,
-            config,
+            partition: partition.into(),
+            partition_given: true,
+            supplied: None,
+            objects: OnceCell::new(),
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
@@ -168,11 +187,49 @@ impl Root {
         }
     }
 
-    fn text_source(&self) -> TextSource<'_> {
-        TextSource {
-            uri: &self.uri,
-            text: &self.source,
-            partition: &self.config.default_partition,
+    /// The objects that have a projection, read on first use.
+    pub(crate) fn objects(&self) -> &Objects {
+        self.objects.get_or_init(|| match &self.supplied {
+            _ if self.is_json() => Objects::empty(),
+            Some(Supplied::Device(views)) => Objects::from_views(views),
+            Some(Supplied::Archive(set)) => {
+                let partition = self.partition_given.then_some(self.partition.as_str());
+                Objects::from_set(ConfigSet::clone(set), partition)
+            }
+            None => Objects::from_text(&self.source, &self.partition),
+        })
+    }
+
+    /// The configuration in the model of `bigip-conf`, whose names of kinds are
+    /// in the errors of `--merge`. A device gives only the names.
+    pub(crate) fn typed_config(&self) -> BigipConfig {
+        let Some(Supplied::Device(views)) = &self.supplied else {
+            return parse_bigip_conf(&self.source, &self.partition);
+        };
+        let objects = views.iter().flat_map(View::objects);
+        let mut names = String::new();
+        for object in objects.filter(|object| object.parent().is_none()) {
+            let name = quote(object.name().unwrap_or_default());
+            let _ = writeln!(names, "{} {name} {{ }}", object.kind());
+        }
+        parse_bigip_conf(&names, &self.partition)
+    }
+
+    fn graph_sources(&self) -> Vec<GraphSource<'_>> {
+        let text = |text, partition| {
+            GraphSource::Text(TextSource {
+                uri: &self.uri,
+                text,
+                partition,
+            })
+        };
+        match &self.supplied {
+            Some(Supplied::Device(views)) => views.iter().map(GraphSource::Device).collect(),
+            Some(Supplied::Archive(set)) if !self.partition_given => set
+                .config()
+                .map(|file| text(file.text().unwrap_or_default(), &file.partition))
+                .collect(),
+            _ => vec![text(&self.source, &self.partition)],
         }
     }
 
@@ -199,7 +256,7 @@ impl Root {
         if let Some(g) = self.object_graph.borrow().as_ref() {
             return Rc::clone(g);
         }
-        let graph = Rc::new(ObjectGraph::read(&[self.text_source()]));
+        let graph = Rc::new(ObjectGraph::of(&self.graph_sources()));
         *self.object_graph.borrow_mut() = Some(Rc::clone(&graph));
         graph
     }

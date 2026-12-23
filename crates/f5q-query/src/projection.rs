@@ -1,9 +1,9 @@
 // Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
 // SPDX-License-Identifier: MIT
 
-//! Lazy projection over a parsed `BigipConfig`.
+//! Lazy projection of the objects that the adaptor reads.
 //!
-//! Turns a [`Root`] backed by a [`BigipConfig`] into a navigable tree of
+//! Turns the objects of a [`Root`] into a navigable tree of
 //! [`Container`]s. The synthetic `<root>` container holds one child per
 //! module (`ltm`, …); each module container holds one child per kind
 //! (`ltm virtual`, `ltm pool`, …); each kind container projects its
@@ -12,49 +12,36 @@
 //! `Root.object_cache` keyed by `(kind, full_path)`.
 //!
 //! Seven modules carry a projection — `ltm`, `net`, `sys`, `cm`, `gtm`,
-//! `apm`, `security` — and their `(label, tmsh_kind)` tables below are the
-//! contract for which kinds are navigable: a kind absent from a table is
+//! `apm`, `security` — and the `PROJECTIONS` table below is the
+//! contract for which kinds are navigable: a kind absent from the table is
 //! absent from the DSL, and the module container reports `no entry`. The
 //! remaining modules in `MODULE_NAMES` appear at the root with no kinds.
 //!
 //! Each object's top-level scalar properties get a `field_slot` (the byte
 //! range of the value half) so the edit-plan engine can rewrite a single
-//! property in place; pool members get their slots from
-//! `BigipPoolMember.field_offsets`. `stanza_slot` is populated from each
-//! object's range so `--scf` / auto output matches the canonical layout.
+//! property in place; pool members get theirs from `pool_member_slots`.
+//! `stanza_slot` is populated from each object's span so `--scf` / auto output matches the canonical layout.
 //! The synthesised `ltm rule .refs` sub-object is built by
 //! `rule_refs_value`.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
-use bigip_conf::model::BigipDataGroup;
-use bigip_conf::model::{
-    BigipApmEphemeralAuthSshSecurityConfig, BigipApmOauthDbInstance, BigipApmPolicyAccessPolicy,
-    BigipApmPolicyAgent, BigipApmPolicyCustomizationSource, BigipApmPolicyItem,
-    BigipApmReportDefaultReport, BigipCmCert, BigipCmDevice, BigipCmDeviceGroup, BigipCmHaGroup,
-    BigipCmKey, BigipCmTrafficGroup, BigipCmTrustDomain, BigipGtmDatacenter, BigipGtmListener,
-    BigipGtmPool, BigipGtmPoolMember, BigipGtmServer, BigipGtmWideip, BigipLtmSnatTranslation,
-    BigipMonitor, BigipNetDnsResolver, BigipNetInterface, BigipNetPortList, BigipNetRoute,
-    BigipNetRouteDomain, BigipNetSelf, BigipNetStp, BigipNetTunnel, BigipNetVlan, BigipNode,
-    BigipPersistence, BigipPolicy, BigipPolicyAction, BigipPolicyCondition, BigipPolicyRule,
-    BigipPool, BigipPoolMember, BigipProfile, BigipRule, BigipSecurityFirewallAddressList,
-    BigipSecurityFirewallPolicy, BigipSecurityFirewallPortList, BigipSecurityFirewallRuleList,
-    BigipSecurityNatDestinationTranslation, BigipSecurityNatPolicy,
-    BigipSecurityNatSourceTranslation, BigipSnatPool, BigipSysDns, BigipSysFileSslCert,
-    BigipSysFileSslKey, BigipSysFolder, BigipSysGlobalSettings, BigipSysManagementRoute,
-    BigipSysNtp, BigipSysNtpRestrict, BigipSysProvision, BigipSysSnmp, BigipSysSnmpDiskMonitor,
-    BigipSysSnmpProcessMonitor, BigipSysSnmpTrap, BigipSysSnmpUser, BigipVirtualAddress,
-    BigipVirtualServer, DataGroupType, ModelObject, ProfileType,
+use bigip_conf_tree::parser::helpers::{
+    Property, parse_keyed_block_entries_with_offsets, parse_properties_with_spans,
 };
-use bigip_conf::parser::{Placed, parse_bigip_conf};
-use bigip_conf::value::{BigipList, ListItemValue, MonitorExpression};
-use bigip_conf::value::{FirewallEndpoint, FirewallRule};
+use bigip_conf_tree::value::{
+    Destination, IPAddress, MonitorExpression, Network, PersistenceAttachment, ProfileAttachment,
+    try_parse_address,
+};
+use bigip_object::View;
 use indexmap::IndexMap;
 
 use crate::errors::QueryError;
 use crate::eval::Root;
+use crate::facts::{Content, Fact, Facts, FieldStatus};
+use crate::objects::{Found, Objects, Provenance};
 use crate::value::{FieldSlot, ObjectRef, PathRef, Value};
 
 // Container
@@ -151,7 +138,7 @@ impl Container {
     }
 
     fn is_object_kind(&self) -> bool {
-        self.kind.contains(' ') || is_object_kind_alias(&self.kind)
+        self.kind.contains(' ')
     }
 }
 
@@ -188,303 +175,2034 @@ const MODULE_NAMES: &[&str] = &[
     "analytics",
 ];
 
-/// Every kind the projection covers, as `(tmsh_kind, label)`.
-///
-/// The TMSH kind is what [`placed_kind`] returns for a parsed object and what
-/// a [`PathRef`] records as its expected target; the label is the identifier
-/// its module container exposes it under (`.net["route-domain"]`). The label
-/// is not derivable from the kind — `apm policy access-policy` is reached as
-/// `access-policy`, not `policy-access-policy`, and `net tunnels tunnel` as
-/// `tunnel` — so both halves are spelled out.
-///
-/// A kind absent from this table is not navigable: its module container
-/// reports `no entry`, even when the parser types the stanza. The
-/// `every_parsed_kind_is_projected_or_listed` test holds that deliberate,
-/// pinning the parsed-but-unprojected kinds against the committed fixtures.
-///
-/// Ordering is by module, then the order each module's kinds are listed in
-/// its container.
-const KINDS: &[(&str, &str)] = &[
-    // ltm — the core load-balancing objects the cookbook and common queries
-    // walk. The long-tail LTM kinds the Rust model carries no typed struct
-    // for are simply absent.
-    ("ltm virtual", "virtual"),
-    ("ltm virtual-address", "virtual-address"),
-    ("ltm pool", "pool"),
-    ("ltm node", "node"),
-    ("ltm rule", "rule"),
-    ("ltm profile", "profile"),
-    ("ltm monitor", "monitor"),
-    ("ltm persistence", "persistence"),
-    ("ltm snatpool", "snatpool"),
-    ("ltm policy", "policy"),
-    ("ltm data-group", "data-group"),
-    ("ltm snat-translation", "snat-translation"),
-    // net — the L2/L3 underlay the LTM tier sits on. `net self` / `net vlan`
-    // / `net route-domain` are what a self-IP or VLAN-binding audit walks.
-    ("net route", "route"),
-    ("net vlan", "vlan"),
-    ("net self", "self"),
-    ("net route-domain", "route-domain"),
-    ("net port-list", "port-list"),
-    ("net interface", "interface"),
-    ("net dns-resolver", "dns-resolver"),
-    ("net tunnels tunnel", "tunnel"),
-    ("net stp", "stp"),
-    // sys — the filestore kinds carry the cert metadata `x509_from_config` /
-    // `ucs_cert` project. `dns` / `ntp` / `snmp` / `global-settings` are TMSH
-    // singletons: they parse with an empty full-path, so they hold exactly
-    // one entry each and are read by streaming (`.sys.dns[]`).
-    ("sys dns", "dns"),
-    ("sys ntp", "ntp"),
-    ("sys snmp", "snmp"),
-    ("sys global-settings", "global-settings"),
-    ("sys provision", "provision"),
-    ("sys folder", "folder"),
-    ("sys file ssl-cert", "file-ssl-cert"),
-    ("sys file ssl-key", "file-ssl-key"),
-    ("sys management-route", "management-route"),
-    // cm — `device` + `device-group` are the HA topology an estate report
-    // joins on; `cert` / `key` are the device-trust key material, carrying
-    // the same cert metadata fields as `sys file ssl-cert`.
-    ("cm cert", "cert"),
-    ("cm key", "key"),
-    ("cm device", "device"),
-    ("cm device-group", "device-group"),
-    ("cm traffic-group", "traffic-group"),
-    ("cm trust-domain", "trust-domain"),
-    ("cm ha-group", "ha-group"),
-    // gtm — a GTM (DNS) tier fronts one or more LTM tiers: a `gtm server`'s
-    // `virtual-servers` destinations are the downstream LTM virtual
-    // addresses, which is how a report links a GTM to the LTMs it balances.
-    ("gtm datacenter", "datacenter"),
-    ("gtm server", "server"),
-    ("gtm pool", "pool"),
-    ("gtm wideip", "wideip"),
-    ("gtm listener", "listener"),
-    // apm — an access-policy's `start-item` / `items[]` deref into
-    // `policy-item`, and an item's `agents[]` into `policy agent`, so a
-    // policy walk resolves in one chain.
-    ("apm policy access-policy", "access-policy"),
-    ("apm policy policy-item", "policy-item"),
-    ("apm policy agent", "policy-agent"),
-    ("apm policy customization-source", "customization-source"),
-    ("apm oauth db-instance", "oauth-db-instance"),
-    (
-        "apm ephemeral-auth ssh-security-config",
-        "ssh-security-config",
-    ),
-    ("apm report default-report", "default-report"),
-    // security — the AFM firewall + NAT posture alongside the LTM/GTM estate.
-    ("security firewall policy", "firewall-policy"),
-    ("security firewall rule-list", "firewall-rule-list"),
-    ("security firewall address-list", "firewall-address-list"),
-    ("security firewall port-list", "firewall-port-list"),
-    ("security nat policy", "nat-policy"),
-    ("security nat source-translation", "nat-source-translation"),
-    (
-        "security nat destination-translation",
-        "nat-destination-translation",
-    ),
+/// How a kind looks to a query.
+struct Projection {
+    /// The tmsh kind, or the start of the kinds of a family such as
+    /// `ltm monitor`. A [`PathRef`] names its target with it.
+    kind: &'static str,
+    /// The name in the container of the module, such as `route-domain` in
+    /// `.net["route-domain"]`. It does not follow from the kind: `apm policy
+    /// access-policy` is `access-policy`.
+    label: &'static str,
+    /// The fields after `name` and `full-path`.
+    rows: &'static [Row],
+}
+
+/// Every projected kind, by module. A kind that is not here is not navigable:
+/// the container of its module reports `no entry`.
+const PROJECTIONS: &[Projection] = &[
+    Projection {
+        kind: "ltm virtual",
+        label: "virtual",
+        rows: &[
+            With("destination", destination),
+            Path("pool", "ltm pool"),
+            Paths("rules", "ltm rule"),
+            ListWith("profiles", attached_profiles),
+            ListWith("persist", attached_persistence),
+            ListWith("policies", attached_policies),
+            With("snatpool", snat_pool),
+            With("source-address-translation", translation),
+            Words(&[
+                "description",
+                "mask",
+                "source",
+                "ip-protocol",
+                "connection-limit",
+                "rate-limit",
+                "rate-limit-mode",
+                "rate-limit-dst-mask",
+                "rate-limit-src-mask",
+                "auto-lasthop",
+                "translate-address",
+                "translate-port",
+            ]),
+            State,
+            Words(&[
+                "address-status",
+                "auto-discovery",
+                "cmp-enabled",
+                "eviction-protected",
+            ]),
+            Flag("dhcp-relay"),
+            Flag("internal"),
+            Flag("ip-forward"),
+            Flag("l2-forward"),
+            Flag("reject"),
+            Words(&[
+                "nat64",
+                "gtm-score",
+                "mirror",
+                "service-down-immediate-action",
+                "source-port",
+                "serverssl-use-sni",
+            ]),
+            Path("rate-class", "ltm rate-class"),
+            Path("per-flow-request-access-policy", "apm policy access-policy"),
+            Path("transparent-nexthop", "net vlan"),
+            Paths("vlans", "net vlan"),
+            Flag("vlans-disabled"),
+            Flag("vlans-enabled"),
+            Path("fallback-persistence", "ltm persistence"),
+            Path("last-hop-pool", "ltm pool"),
+            Words(&[
+                "fw-enforced-policy",
+                "fw-staged-policy",
+                "flow-eviction-policy",
+                "service-policy",
+            ]),
+            Paths("auth", "ltm profile"),
+            List("traffic-classes"),
+            Paths("clone-pools", "ltm pool"),
+        ],
+    },
+    Projection {
+        kind: "ltm virtual-address",
+        label: "virtual-address",
+        rows: &[
+            With("address", address),
+            Words(&[
+                "mask",
+                "arp",
+                "icmp-echo",
+                "auto-delete",
+                "connection-limit",
+            ]),
+            Path("traffic-group", "cm traffic-group"),
+            Words(&[
+                "inherited-traffic-group",
+                "route-advertisement",
+                "server-scope",
+                "spanning",
+                "unit",
+                "description",
+            ]),
+            State,
+            Words(&["floating", "traffic-group-restored"]),
+        ],
+    },
+    Projection {
+        kind: "ltm pool",
+        label: "pool",
+        rows: &[
+            With("module", module),
+            With("monitor", monitor),
+            Words(&["load-balancing-mode"]),
+            ListWith("members", pool_members),
+            Words(&[
+                "description",
+                "min-active-members",
+                "min-up-members",
+                "service-down-action",
+                "slow-ramp-time",
+                "allow-snat",
+                "allow-nat",
+                "reselect-tries",
+                "queue-depth-limit",
+                "queue-time-limit",
+                "connection-limit",
+                "rate-limit",
+                "ratio",
+                "down-interval",
+                "interval",
+                "min-up-members-action",
+                "min-up-members-checking",
+                "ip-tos-to-client",
+                "ip-tos-to-server",
+                "link-qos-to-client",
+                "link-qos-to-server",
+                "gateway-failsafe-device",
+                "ignore-persisted-weight",
+                "inherit-profile",
+                "queue-on-connection-limit",
+                "address-family",
+                "autopopulate",
+            ]),
+            Paths("profiles", "ltm profile"),
+        ],
+    },
+    Projection {
+        kind: "ltm node",
+        label: "node",
+        rows: &[
+            With("address", address),
+            Words(&["description"]),
+            With("monitor", monitor),
+            State,
+            Words(&["connection-limit", "rate-limit", "ratio"]),
+            With("fqdn", fqdn),
+        ],
+    },
+    Projection {
+        kind: "ltm rule",
+        label: "rule",
+        rows: &[With("body", code), Words(&["description"]), Refs],
+    },
+    Projection {
+        kind: "ltm profile",
+        label: "profile",
+        rows: &[
+            With("type", profile_type),
+            Path("defaults-from", "ltm profile"),
+            Words(&[
+                "description",
+                "idle-timeout",
+                "insert-xforwarded-for",
+                "request-chunking",
+                "response-chunking",
+                "lws-max-columns",
+                "lws-separator",
+                "server-agent-name",
+                "via-request",
+                "via-response",
+                "ciphers",
+            ]),
+            Path("cipher-group", "ltm cipher group"),
+            Path("cert", "sys file ssl-cert"),
+            Path("key", "sys file ssl-key"),
+            Path("chain", "sys file ssl-cert"),
+            Path("ca-file", "sys file ssl-cert"),
+            Words(&[
+                "crl-file",
+                "cert-extension-includes",
+                "options",
+                "peer-cert-mode",
+                "sni-default",
+                "sni-require",
+                "server-name",
+                "renegotiation",
+                "secure-renegotiation",
+            ]),
+            Path("proxy-ca-cert", "sys file ssl-cert"),
+            Path("proxy-ca-key", "sys file ssl-key"),
+            Words(&[
+                "keep-alive-interval",
+                "ip-tos-to-client",
+                "ip-tos-to-server",
+                "link-qos-to-client",
+                "link-qos-to-server",
+                "nagle",
+                "reset-on-timeout",
+                "send-buffer-size",
+                "receive-window-size",
+                "proxy-buffer-low",
+                "proxy-buffer-high",
+                "pva-acceleration",
+                "pva-dynamic-client-packets",
+                "pva-dynamic-server-packets",
+                "loose-close",
+                "loose-initialization",
+                "datagram-load-balancing",
+                "allow-no-payload",
+                "source-mask",
+                "idle-timeout-override",
+                "max-age",
+                "max-reuse",
+                "max-size",
+                "source",
+                "target",
+            ]),
+            Path("pool", "ltm pool"),
+            Words(&[
+                "collected-stats-internal-logging",
+                "collected-stats-external-logging",
+            ]),
+            Path("publisher", "sys log-config publisher"),
+            Words(&[
+                "maximum-bytes",
+                "maximum-entries",
+                "maximum-non-json-bytes",
+                "max-buffered-msg-bytes",
+                "max-field-name-size",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "ltm monitor",
+        label: "monitor",
+        rows: &[
+            With("type", last_word),
+            Words(&[
+                "description",
+                "interval",
+                "timeout",
+                "destination",
+                "send",
+                "recv",
+                "recv-disable",
+                "username",
+                "password",
+                "base",
+                "filter",
+                "count",
+                "database",
+                "args",
+                "run",
+                "adaptive",
+                "adaptive-divergence-type",
+                "adaptive-divergence-value",
+                "adaptive-limit",
+                "adaptive-sampling-timespan",
+                "transparent",
+                "reverse",
+                "manual-resume",
+                "ignore-down-response",
+                "ip-dscp",
+                "up-interval",
+                "time-until-up",
+                "cipherlist",
+            ]),
+            Path("cert", "sys file ssl-cert"),
+            Path("key", "sys file ssl-key"),
+            Words(&[
+                "compatibility",
+                "community",
+                "version",
+                "agent-type",
+                "cpu-coefficient",
+                "cpu-threshold",
+                "disk-coefficient",
+                "disk-threshold",
+                "memory-coefficient",
+                "memory-threshold",
+                "headers",
+                "request",
+                "response",
+                "mode",
+                "alias-address",
+                "alias-service-port",
+            ]),
+            Path("defaults-from", "ltm monitor"),
+        ],
+    },
+    Projection {
+        kind: "ltm persistence",
+        label: "persistence",
+        rows: &[
+            With("type", last_word),
+            Path("defaults-from", "ltm persistence"),
+            Words(&[
+                "description",
+                "timeout",
+                "match-across-pools",
+                "match-across-services",
+                "match-across-virtuals",
+                "mirror",
+                "override-connection-limit",
+                "always-send",
+                "cookie-name",
+                "cookie-encryption",
+                "cookie-encryption-passphrase",
+                "httponly",
+                "secure",
+                "expiration",
+                "method",
+                "hash-length",
+                "hash-offset",
+                "mcp-encryption-passphrase",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "ltm snatpool",
+        label: "snatpool",
+        rows: &[List("members"), Words(&["description"])],
+    },
+    Projection {
+        kind: "ltm policy",
+        label: "policy",
+        rows: &[
+            With("strategy", strategy),
+            List("controls"),
+            List("requires"),
+            ListWith("rules", policy_rules),
+            Words(&["description", "status", "last-modified"]),
+        ],
+    },
+    Projection {
+        kind: "ltm data-group",
+        label: "data-group",
+        rows: &[
+            Words(&["type"]),
+            With("kind", data_group_kind),
+            List("records"),
+            Words(&["description"]),
+        ],
+    },
+    Projection {
+        kind: "ltm snat-translation",
+        label: "snat-translation",
+        rows: &[
+            Words(&["address", "description"]),
+            Path("traffic-group", "cm traffic-group"),
+            Words(&[
+                "inherited-traffic-group",
+                "connection-limit",
+                "ip-idle-timeout",
+                "tcp-idle-timeout",
+                "udp-idle-timeout",
+            ]),
+            State,
+        ],
+    },
+    Projection {
+        kind: "net route",
+        label: "route",
+        rows: &[
+            With("network", network),
+            With("is-default-route", is_default_route),
+            With("gw", gateway),
+            Path("pool", "ltm pool"),
+            Path("interface", "net vlan"),
+            Flag("blackhole"),
+            Words(&["mtu", "description"]),
+        ],
+    },
+    Projection {
+        kind: "net vlan",
+        label: "vlan",
+        rows: &[
+            Number("tag"),
+            Paths("interfaces", "net interface"),
+            Words(&[
+                "description",
+                "mtu",
+                "cmp-hash",
+                "failsafe",
+                "failsafe-action",
+                "failsafe-timeout",
+                "fwd-mode",
+                "hardware-syncookie",
+                "learning",
+                "tag-mode",
+                "virtual-wire",
+                "auto-lasthop",
+                "source-check",
+                "source-checking",
+                "syn-flood-rate-limit",
+                "syncache-threshold",
+                "service-policy",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "net self",
+        label: "self",
+        rows: &[
+            With("address", self_address),
+            Path("vlan", "net vlan"),
+            Path("traffic-group", "cm traffic-group"),
+            List("allow-service"),
+            Words(&[
+                "description",
+                "floating",
+                "unit",
+                "service-policy",
+                "fw-enforced-policy",
+                "fw-staged-policy",
+                "inherited-traffic-group",
+                "address-source",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "net route-domain",
+        label: "route-domain",
+        rows: &[
+            Number("id"),
+            Paths("vlans", "net vlan"),
+            Words(&["description"]),
+            Path("parent", "net route-domain"),
+            Words(&[
+                "strict",
+                "fw-enforced-policy",
+                "fw-staged-policy",
+                "bwc-policy",
+                "connection-limit",
+                "flow-eviction-policy",
+            ]),
+            List("routing-protocol"),
+            Words(&["security-nat-policy", "service-policy"]),
+        ],
+    },
+    Projection {
+        kind: "net port-list",
+        label: "port-list",
+        rows: &[List("ports"), Words(&["description"])],
+    },
+    Projection {
+        kind: "net interface",
+        label: "interface",
+        rows: &[
+            Words(&["mac-address"]),
+            Flag("enabled"),
+            Flag("disabled"),
+            Words(&[
+                "description",
+                "bundle",
+                "bundle-speed",
+                "lldp-admin",
+                "mtu",
+                "flow-control",
+                "media-active",
+                "media-fixed",
+                "media-max",
+                "media-sfp",
+                "port-fwd-mode",
+                "qinq-ethertype",
+                "stp",
+                "stp-edge-port",
+                "stp-link-type",
+                "stp-auto-edge-port",
+                "stp-reset",
+                "sflow-poll-interval",
+                "sflow-poll-interval-global",
+                "vendor",
+                "vendor-oui",
+                "vendor-partnum",
+                "vendor-revision",
+                "virtual-wire",
+                "transmitter-technology",
+                "lacp-port-priority",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "net dns-resolver",
+        label: "dns-resolver",
+        rows: &[
+            Path("route-domain", "net route-domain"),
+            List("nameservers"),
+            List("forward-zones"),
+            Words(&[
+                "description",
+                "cache-size",
+                "randomize-query-name-case",
+                "use-ipv4",
+                "use-ipv6",
+                "use-tcp",
+                "use-udp",
+                "answer-default-zones",
+                "prefetch",
+                "nameserver-min-rtt",
+                "nameserver-ttl",
+                "outbound-msg-retry",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "net tunnels tunnel",
+        label: "tunnel",
+        rows: &[
+            Words(&[
+                "profile",
+                "local-address",
+                "remote-address",
+                "secondary-address",
+            ]),
+            Path("traffic-group", "cm traffic-group"),
+            Words(&[
+                "description",
+                "mtu",
+                "mode",
+                "idle-timeout",
+                "auto-lasthop",
+                "transparent",
+                "key",
+                "use-pmtu",
+                "tos",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "net stp",
+        label: "stp",
+        rows: &[
+            Paths("interfaces", "net interface"),
+            Paths("vlans", "net vlan"),
+            Words(&[
+                "description",
+                "mode",
+                "priority",
+                "external-path-cost",
+                "internal-path-cost",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "sys dns",
+        label: "dns",
+        rows: &[List("name-servers"), List("search")],
+    },
+    Projection {
+        kind: "sys ntp",
+        label: "ntp",
+        rows: &[
+            List("servers"),
+            Words(&["timezone"]),
+            ListWith("restrict", ntp_restrictions),
+        ],
+    },
+    Projection {
+        kind: "sys snmp",
+        label: "snmp",
+        rows: &[
+            List("agent-addresses"),
+            List("communities"),
+            Words(&[
+                "sys-contact",
+                "sys-location",
+                "sys-services",
+                "trap-community",
+            ]),
+            ListWith("users", snmp_users),
+            ListWith("traps", snmp_traps),
+            ListWith("process-monitors", snmp_process_monitors),
+            ListWith("disk-monitors", snmp_disk_monitors),
+        ],
+    },
+    Projection {
+        kind: "sys global-settings",
+        label: "global-settings",
+        rows: &[Words(&["hostname", "gui-setup", "mgmt-dhcp"])],
+    },
+    Projection {
+        kind: "sys provision",
+        label: "provision",
+        rows: &[Words(&["level", "cpu-ratio", "memory-ratio", "disk-ratio"])],
+    },
+    Projection {
+        kind: "sys folder",
+        label: "folder",
+        rows: &[
+            Path("device-group", "cm device-group"),
+            Path("traffic-group", "cm traffic-group"),
+            Words(&[
+                "hidden",
+                "description",
+                "inherited-device-group",
+                "inherited-traffic-group",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "sys file ssl-cert",
+        label: "file-ssl-cert",
+        rows: &[
+            Words(&[
+                "source-path",
+                "cache-path",
+                "revision",
+                "description",
+                "issuer",
+                "subject",
+                "subject-alternative-name",
+                "expiration-string",
+                "expiration-date",
+                "fingerprint",
+                "serial-number",
+                "version",
+                "key-size",
+                "key-type",
+                "certificate-key-size",
+                "is-bundle",
+            ]),
+            Path("issuer-cert", "sys file ssl-cert"),
+            List("bundle-certificates"),
+            List("cert-validation-options"),
+            List("cert-validators"),
+            Words(&[
+                "checksum",
+                "mode",
+                "size",
+                "create-time",
+                "created-by",
+                "last-update-time",
+                "updated-by",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "sys file ssl-key",
+        label: "file-ssl-key",
+        rows: &[Words(&[
+            "source-path",
+            "cache-path",
+            "revision",
+            "passphrase",
+            "description",
+            "key-size",
+            "key-type",
+            "security-type",
+            "checksum",
+            "mode",
+            "size",
+            "create-time",
+            "created-by",
+            "last-update-time",
+            "updated-by",
+        ])],
+    },
+    Projection {
+        kind: "sys management-route",
+        label: "management-route",
+        rows: &[Words(&["network", "gateway", "mtu", "description"])],
+    },
+    Projection {
+        kind: "cm cert",
+        label: "cert",
+        rows: &[Words(&[
+            "source-path",
+            "cache-path",
+            "system-path",
+            "revision",
+            "issuer",
+            "subject",
+            "subject-alternative-name",
+            "expiration-string",
+            "expiration-date",
+            "fingerprint",
+            "serial-number",
+            "version",
+            "key-type",
+            "certificate-key-size",
+            "is-bundle",
+            "email",
+            "checksum",
+            "mode",
+            "size",
+            "create-time",
+            "created-by",
+            "last-update-time",
+            "updated-by",
+        ])],
+    },
+    Projection {
+        kind: "cm key",
+        label: "key",
+        rows: &[Words(&[
+            "source-path",
+            "cache-path",
+            "system-path",
+            "revision",
+            "key-size",
+            "key-type",
+            "security-type",
+            "checksum",
+            "mode",
+            "size",
+            "create-time",
+            "created-by",
+            "last-update-time",
+            "updated-by",
+        ])],
+    },
+    Projection {
+        kind: "cm device",
+        label: "device",
+        rows: &[
+            Words(&[
+                "hostname",
+                "management-ip",
+                "self-device",
+                "base-mac",
+                "build",
+                "edition",
+                "version",
+                "product",
+                "platform-id",
+                "chassis-id",
+                "marketing-name",
+                "time-zone",
+            ]),
+            Path("cert", "cm cert"),
+            Path("key", "cm key"),
+            Words(&[
+                "description",
+                "comment",
+                "contact",
+                "location",
+                "mirror-ip",
+                "mirror-secondary-ip",
+                "multicast-interface",
+                "multicast-ip",
+                "multicast-port",
+            ]),
+            ListWith("unicast-address", unicast_addresses),
+        ],
+    },
+    Projection {
+        kind: "cm device-group",
+        label: "device-group",
+        rows: &[
+            Words(&["type"]),
+            Paths("devices", "cm device"),
+            Words(&[
+                "auto-sync",
+                "network-failover",
+                "hidden",
+                "description",
+                "save-on-auto-sync",
+                "full-load-on-sync",
+                "asm-sync",
+                "incremental-config-sync-size-max",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "cm traffic-group",
+        label: "traffic-group",
+        rows: &[
+            Words(&["unit-id", "description"]),
+            Path("default-device", "cm device"),
+            Words(&["ha-load-factor"]),
+            Paths("ha-order", "cm device"),
+            Path("ha-group", "cm ha-group"),
+            Words(&["auto-failback-enabled", "auto-failback-time", "mac"]),
+        ],
+    },
+    Projection {
+        kind: "cm trust-domain",
+        label: "trust-domain",
+        rows: &[
+            Path("ca-cert", "cm cert"),
+            Words(&["ca-cert-bundle"]),
+            Path("ca-key", "cm key"),
+            Paths("ca-devices", "cm device"),
+            Words(&["guid", "status"]),
+            Path("trust-group", "cm device-group"),
+        ],
+    },
+    Projection {
+        kind: "cm ha-group",
+        label: "ha-group",
+        rows: &[
+            Words(&["description", "enabled-state", "active-bonus"]),
+            Paths("pools", "ltm pool"),
+            List("trunks"),
+        ],
+    },
+    Projection {
+        kind: "gtm datacenter",
+        label: "datacenter",
+        rows: &[
+            Words(&["contact", "location", "description"]),
+            Path("prober-pool", "gtm prober-pool"),
+            Words(&["prober-preference", "prober-fallback"]),
+            State,
+        ],
+    },
+    Projection {
+        kind: "gtm server",
+        label: "server",
+        rows: &[
+            Path("datacenter", "gtm datacenter"),
+            With("monitor", monitor),
+            Words(&["product"]),
+            ListWith("addresses", server_addresses),
+            ListWith("virtual-servers", server_destinations),
+            Words(&["description"]),
+            State,
+            Path("prober-pool", "gtm prober-pool"),
+            Words(&["virtual-server-discovery"]),
+        ],
+    },
+    Projection {
+        kind: "gtm pool",
+        label: "pool",
+        rows: &[
+            With("record-type", last_word),
+            With("monitor", monitor),
+            Words(&[
+                "load-balancing-mode",
+                "alternate-mode",
+                "fallback-mode",
+                "fallback-ip",
+                "ttl",
+                "max-answers-returned",
+                "verify-member-availability",
+            ]),
+            ListWith("members", gtm_pool_members),
+            Words(&["description"]),
+            State,
+        ],
+    },
+    Projection {
+        kind: "gtm wideip",
+        label: "wideip",
+        rows: &[
+            With("record-type", last_word),
+            Paths("pools", "gtm pool"),
+            List("aliases"),
+            Words(&["pool-lb-mode"]),
+            With("last-resort-pool", last_resort_pool),
+            Words(&["persistence", "description"]),
+            State,
+        ],
+    },
+    Projection {
+        kind: "gtm listener",
+        label: "listener",
+        rows: &[
+            Words(&["address", "port", "ip-protocol", "mask"]),
+            Path("pool", "gtm pool"),
+            Paths("profiles", "ltm profile"),
+            Paths("rules", "gtm rule"),
+            Words(&["source-address-translation"]),
+            List("vlans"),
+            Flag("vlans-disabled"),
+            Flag("vlans-enabled"),
+            State,
+            Words(&["description"]),
+        ],
+    },
+    Projection {
+        kind: "apm policy access-policy",
+        label: "access-policy",
+        rows: &[
+            Path("start-item", "apm policy policy-item"),
+            Path("default-ending", "apm policy policy-item"),
+            Paths("items", "apm policy policy-item"),
+            Words(&["description"]),
+        ],
+    },
+    Projection {
+        kind: "apm policy policy-item",
+        label: "policy-item",
+        rows: &[
+            Words(&["caption", "color"]),
+            With("type", item_type),
+            Paths("agents", "apm policy agent"),
+            Words(&["description"]),
+        ],
+    },
+    Projection {
+        kind: "apm policy agent",
+        label: "policy-agent",
+        rows: &[
+            With("type", last_word),
+            Words(&[
+                "customization-group",
+                "auth",
+                "server",
+                "max-logon-attempt",
+                "auth-max-logon-attempt",
+                "fetch-nested-groups",
+                "fetch-primary-groups",
+                "password-source",
+                "query",
+                "query-attrname",
+                "query-filter",
+                "show-extended-error",
+                "upn",
+                "username-source",
+                "attribute-consuming-service",
+                "attr-consuming-service-session-var",
+                "hints",
+            ]),
+        ],
+    },
+    Projection {
+        kind: "apm policy customization-source",
+        label: "customization-source",
+        rows: &[Words(&["description"])],
+    },
+    Projection {
+        kind: "apm oauth db-instance",
+        label: "oauth-db-instance",
+        rows: &[Words(&[
+            "db-name",
+            "purge-frequency",
+            "purge-time",
+            "description",
+        ])],
+    },
+    Projection {
+        kind: "apm ephemeral-auth ssh-security-config",
+        label: "ssh-security-config",
+        rows: &[
+            List("ciphers"),
+            List("hmacs"),
+            List("kex-methods"),
+            List("compressions"),
+            Words(&["description"]),
+        ],
+    },
+    Projection {
+        kind: "apm report default-report",
+        label: "default-report",
+        rows: &[Words(&["report-name", "user"])],
+    },
+    Projection {
+        kind: "security firewall policy",
+        label: "firewall-policy",
+        rows: &[
+            Words(&["description"]),
+            List("rules"),
+            ListWith("rule-lists", firewall_rule_lists),
+        ],
+    },
+    Projection {
+        kind: "security firewall rule-list",
+        label: "firewall-rule-list",
+        rows: &[Words(&["description"]), ListWith("rules", firewall_rules)],
+    },
+    Projection {
+        kind: "security firewall address-list",
+        label: "firewall-address-list",
+        rows: &[
+            Words(&["description"]),
+            List("addresses"),
+            Paths("address-lists", "security firewall address-list"),
+            List("fqdns"),
+        ],
+    },
+    Projection {
+        kind: "security firewall port-list",
+        label: "firewall-port-list",
+        rows: &[Words(&["description"]), List("ports")],
+    },
+    Projection {
+        kind: "security nat policy",
+        label: "nat-policy",
+        rows: &[
+            Words(&["description"]),
+            List("rules"),
+            ListWith("rule-lists", nat_rule_lists),
+        ],
+    },
+    Projection {
+        kind: "security nat source-translation",
+        label: "nat-source-translation",
+        rows: &[
+            Words(&["description", "type"]),
+            List("addresses"),
+            List("ports"),
+        ],
+    },
+    Projection {
+        kind: "security nat destination-translation",
+        label: "nat-destination-translation",
+        rows: &[
+            Words(&["description", "type"]),
+            List("addresses"),
+            List("ports"),
+        ],
+    },
 ];
 
-/// The `(label, tmsh_kind)` pairs a module container exposes, in table order.
-///
-/// A kind belongs to the module its TMSH kind starts with, so the module list
-/// follows from [`KINDS`] rather than a second table that can drift from it.
-fn module_kinds(module: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
-    KINDS.iter().filter_map(move |(kind, label)| {
-        kind.strip_prefix(module)
-            .and_then(|rest| rest.strip_prefix(' '))
-            .map(|_| (*label, *kind))
+// Fields
+
+/// The value of one field, and how much the source knows about it.
+type Cell = (Value, FieldStatus);
+
+/// One row of a projection: a field, or several, and the form of the value.
+enum Row {
+    /// Fields with one value.
+    Words(&'static [&'static str]),
+    /// A keyword that is there or not.
+    Flag(&'static str),
+    Number(&'static str),
+    /// The name of an object of this kind.
+    Path(&'static str, &'static str),
+    Paths(&'static str, &'static str),
+    /// Names, or values, in a list.
+    List(&'static str),
+    /// `enabled` or `disabled`.
+    State,
+    /// What an iRule uses.
+    Refs,
+    With(&'static str, fn(&Facts<'_>) -> Cell),
+    /// As `With`, where the value is a list.
+    ListWith(&'static str, fn(&Facts<'_>) -> Cell),
+}
+
+use Row::{Flag, List, ListWith, Number, Path, Paths, Refs, State, With, Words};
+
+/// The fields of one object or entry, in the order that a query prints them.
+#[derive(Default)]
+struct Fields {
+    values: IndexMap<String, Value>,
+    statuses: IndexMap<String, FieldStatus>,
+}
+
+impl Fields {
+    fn put(&mut self, name: &str, (value, status): Cell) {
+        self.values.insert(name.to_owned(), value);
+        self.statuses.insert(name.to_owned(), status);
+    }
+
+    fn named(name: &str) -> Self {
+        let mut fields = Self::default();
+        fields.put("name", stated(string(name)));
+        fields
+    }
+
+    fn read(mut self, facts: &Facts<'_>, rows: &[Row]) -> Self {
+        for row in rows {
+            match row {
+                Words(names) => {
+                    for name in *names {
+                        self.put(name, word(facts, name));
+                    }
+                }
+                Flag(name) => self.put(name, flag(facts, name)),
+                Number(name) => self.put(name, number(facts, name)),
+                Path(name, kind) => self.put(name, path(facts, name, kind)),
+                Paths(name, kind) => self.put(name, paths(facts, name, kind)),
+                List(name) => self.put(name, list(facts, name)),
+                State => self.put("state", state(facts)),
+                Refs => self.put("refs", stated(Value::Null)),
+                With(name, read) | ListWith(name, read) => self.put(name, read(facts)),
+            }
+        }
+        self
+    }
+
+    fn object(self) -> Value {
+        Value::Object(self.values)
+    }
+
+    /// An object that has no stanza of its own, such as a pool member.
+    fn part(self, kind: &str, name: String) -> Value {
+        Value::ObjectRef(Rc::new(ObjectRef {
+            kind: kind.to_owned(),
+            full_path: name,
+            fields: self.values,
+            statuses: self.statuses,
+            ..ObjectRef::default()
+        }))
+    }
+}
+
+fn stated(value: Value) -> Cell {
+    (value, FieldStatus::Stated)
+}
+
+fn string(text: impl Into<String>) -> Value {
+    Value::Str(text.into())
+}
+
+fn path_ref(full_path: &str, expected_kind: &str) -> Value {
+    Value::PathRef(Rc::new(PathRef::new(full_path, expected_kind)))
+}
+
+/// The text of a field with one value. Empty if it has none.
+fn text(facts: &Facts<'_>, name: &str) -> (String, FieldStatus) {
+    let Fact { status, content } = facts.field(name);
+    let text = match content {
+        Content::Nothing | Content::Flag(_) => String::new(),
+        Content::Word(text) | Content::Block(text) => text,
+        Content::Items(items) => format!("{{ {} }}", items.join(" ")),
+        Content::Lines(mut lines) if lines.len() == 1 => lines.remove(0),
+        Content::Lines(_) => return (String::new(), FieldStatus::Unstructured),
+    };
+    (text, status)
+}
+
+fn word(facts: &Facts<'_>, name: &str) -> Cell {
+    let (text, status) = text(facts, name);
+    (Value::Str(text), status)
+}
+
+fn flag(facts: &Facts<'_>, name: &str) -> Cell {
+    let Fact { status, content } = facts.field(name);
+    let on = match content {
+        Content::Nothing => false,
+        Content::Flag(on) => on,
+        Content::Lines(lines) => lines == ["true"],
+        _ => true,
+    };
+    (Value::Bool(on), status)
+}
+
+fn number(facts: &Facts<'_>, name: &str) -> Cell {
+    let (text, status) = text(facts, name);
+    (Value::Int(text.trim().parse().unwrap_or(0)), status)
+}
+
+fn path(facts: &Facts<'_>, name: &str, kind: &str) -> Cell {
+    let (text, status) = text(facts, name);
+    (path_ref(&text, kind), status)
+}
+
+fn list_of(items: &[String], item: impl Fn(&str) -> Value) -> Value {
+    Value::List(items.iter().map(|text| item(text)).collect())
+}
+
+fn paths(facts: &Facts<'_>, name: &str, kind: &str) -> Cell {
+    let (items, status) = facts.items(name);
+    (list_of(&items, |item| path_ref(item, kind)), status)
+}
+
+fn list(facts: &Facts<'_>, name: &str) -> Cell {
+    let (items, status) = facts.items(name);
+    (list_of(&items, |item| string(item)), status)
+}
+
+/// A value for each entry of a list.
+fn each(facts: &Facts<'_>, name: &str, entry: impl Fn(&Facts<'_>) -> Value) -> Cell {
+    let (entries, status) = facts.entries(name);
+    (Value::List(entries.iter().map(entry).collect()), status)
+}
+
+/// A device states `enabled`, which is the default. A saved configuration
+/// states it only for some kinds.
+fn state(facts: &Facts<'_>) -> Cell {
+    for name in ["enabled", "disabled"] {
+        if let (Value::Bool(true), status) = flag(facts, name) {
+            return if name == "enabled" && facts.is_device() {
+                (string(""), FieldStatus::Default)
+            } else {
+                (string(name), status)
+            };
+        }
+    }
+    let status = facts.field("disabled").status;
+    (string(""), status)
+}
+
+/// The last word of the kind, such as `http` of `ltm monitor http`.
+fn last_word(facts: &Facts<'_>) -> Cell {
+    stated(string(facts.kind_word()))
+}
+
+/// The text with the spelling that every source shares, or as it is.
+fn spelled<T: ToString>(facts: &Facts<'_>, name: &str, parse: impl Fn(&str) -> Option<T>) -> Cell {
+    let (text, status) = text(facts, name);
+    let shared = parse(&text).map(|value| value.to_string());
+    let text = if text.contains(char::is_whitespace) && name != "monitor" {
+        String::new()
+    } else {
+        text
+    };
+    (Value::Str(shared.unwrap_or(text)), status)
+}
+
+fn monitor(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "monitor", MonitorExpression::try_parse)
+}
+
+fn destination(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "destination", Destination::try_parse)
+}
+
+fn address(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "address", try_parse_address)
+}
+
+fn gateway(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "gw", IPAddress::try_parse)
+}
+
+fn self_address(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "address", Network::try_parse)
+}
+
+fn network(facts: &Facts<'_>) -> Cell {
+    spelled(facts, "network", Network::try_parse)
+}
+
+fn is_default_route(facts: &Facts<'_>) -> Cell {
+    let (text, status) = text(facts, "network");
+    let network = Network::try_parse(&text);
+    let default = network.as_ref().is_some_and(Network::is_default);
+    (Value::Bool(default), status)
+}
+
+fn code(facts: &Facts<'_>) -> Cell {
+    let Fact { status, content } = facts.code();
+    let Content::Word(code) = content else {
+        return (string(""), status);
+    };
+    (Value::Str(code), status)
+}
+
+fn module(_: &Facts<'_>) -> Cell {
+    stated(string("ltm"))
+}
+
+/// REST gives a subcollection without the keys of its values. The path is the
+/// only value of an entry that starts with `/`.
+fn attached_policies(facts: &Facts<'_>) -> Cell {
+    if let Fact {
+        content: Content::Lines(lines),
+        status,
+    } = facts.field("policies")
+    {
+        let paths: Vec<_> = lines
+            .into_iter()
+            .filter(|line| line.starts_with('/'))
+            .collect();
+        return (list_of(&paths, |path| path_ref(path, "ltm policy")), status);
+    }
+    paths(facts, "policies", "ltm policy")
+}
+
+/// The profiles of a virtual server, each with its side of the connection.
+fn attached_profiles(facts: &Facts<'_>) -> Cell {
+    let fact = facts.field("profiles");
+    if let Content::Lines(lines) = &fact.content {
+        let paths: Vec<_> = lines.iter().filter(|line| line.starts_with('/')).collect();
+        let sides: Vec<_> = lines
+            .iter()
+            .filter(|line| matches!(line.as_str(), "all" | "clientside" | "serverside"))
+            .collect();
+        let side = |place: usize| match sides.get(place).map(|side| side.as_str()) {
+            Some(side) if side != "all" && sides.len() == paths.len() => side,
+            _ => "",
+        };
+        let profiles = paths.iter().enumerate().map(|(place, path)| {
+            let profile = ProfileAttachment {
+                path: (*path).clone(),
+                context: side(place).to_owned(),
+                raw: String::new(),
+            };
+            string(profile.to_string())
+        });
+        return (Value::List(profiles.collect()), fact.status);
+    }
+    each(facts, "profiles", |entry| {
+        string(ProfileAttachment::from_raw(&entry.name, entry.source()).to_string())
+    })
+}
+
+/// Each entry from REST has its name, its partition and `tmDefault`.
+fn attached_persistence(facts: &Facts<'_>) -> Cell {
+    let fact = facts.field("persist");
+    if let Content::Lines(lines) = &fact.content {
+        let (entries, []) = lines.as_chunks::<3>() else {
+            return (Value::List(Vec::new()), FieldStatus::Unstructured);
+        };
+        let entries = entries.iter().map(|[name, partition, default]| {
+            let path = format!("/{partition}/{name}");
+            let raw = format!("default {default}");
+            string(PersistenceAttachment::from_raw(&path, &raw).to_string())
+        });
+        return (Value::List(entries.collect()), fact.status);
+    }
+    each(facts, "persist", |entry| {
+        string(PersistenceAttachment::from_raw(&entry.name, entry.source()).to_string())
+    })
+}
+
+/// The type and the pool of the address translation of a virtual server.
+fn translation_parts(facts: &Facts<'_>) -> (String, String, FieldStatus) {
+    let fact = facts.field("source-address-translation");
+    let (kind, pool) = match &fact.content {
+        Content::Block(block) => {
+            let block = facts.entry("", block);
+            (text(&block, "type").0, text(&block, "pool").0)
+        }
+        Content::Lines(lines) => match lines.as_slice() {
+            [kind] => (kind.clone(), String::new()),
+            [one, other] if one.starts_with('/') => (other.clone(), one.clone()),
+            [one, other] => (one.clone(), other.clone()),
+            _ => return (String::new(), String::new(), FieldStatus::Unstructured),
+        },
+        _ => return (String::new(), String::new(), fact.status),
+    };
+    // A device states `none`, which is the default.
+    if facts.is_device() && kind == "none" {
+        return (String::new(), pool, FieldStatus::Default);
+    }
+    (kind, pool, fact.status)
+}
+
+fn translation(facts: &Facts<'_>) -> Cell {
+    let (kind, _, status) = translation_parts(facts);
+    (Value::Str(kind), status)
+}
+
+/// The SNAT pool of a virtual server, also in the form of newer versions.
+fn snat_pool(facts: &Facts<'_>) -> Cell {
+    let (pool, status) = text(facts, "snatpool");
+    let (pool, status) = if pool.is_empty() {
+        let (_, pool, status) = translation_parts(facts);
+        (pool, status)
+    } else {
+        (pool, status)
+    };
+    (path_ref(&pool, "ltm snatpool"), status)
+}
+
+fn pool_members(facts: &Facts<'_>) -> Cell {
+    each(facts, "members", |member| {
+        let port = |member: &Facts<'_>| {
+            let from_name = member.name.rsplit_once(':');
+            let from_name = from_name.filter(|_| text(member, "address").0.is_empty());
+            match from_name.and_then(|(_, port)| port.parse().ok()) {
+                Some(port) if port != 0 => stated(Value::Int(port)),
+                _ => number(member, "port"),
+            }
+        };
+        Fields::named(&member.name)
+            .read(
+                member,
+                &[
+                    With("address", address),
+                    With("port", port),
+                    With("monitor", member_monitor),
+                    Words(&["description"]),
+                    State,
+                    Words(&["ratio", "priority-group", "connection-limit", "rate-limit"]),
+                ],
+            )
+            .part("ltm pool-member", member.name.clone())
+    })
+}
+
+fn member_monitor(member: &Facts<'_>) -> Cell {
+    match text(member, "monitor") {
+        (text, status) if text.is_empty() => (Value::Str(text), status),
+        (text, status) => (path_ref(&text, "ltm monitor"), status),
+    }
+}
+
+/// The name that a node looks up. REST gives the settings of the lookup for
+/// each node, without their keys.
+fn fqdn(facts: &Facts<'_>) -> Cell {
+    let fact = facts.field("fqdn");
+    match &fact.content {
+        Content::Block(block) => {
+            let name = text(&facts.entry("", block), "name").0;
+            let status = if name.is_empty() {
+                FieldStatus::Unset
+            } else {
+                fact.status
+            };
+            (Value::Str(name), status)
+        }
+        Content::Lines(lines) => {
+            let setting = |line: &String| {
+                matches!(line.as_str(), "ipv4" | "ipv6" | "enabled" | "disabled")
+                    || line.bytes().all(|byte| byte.is_ascii_digit())
+            };
+            let status = if lines.iter().all(setting) {
+                FieldStatus::Unset
+            } else {
+                FieldStatus::Unstructured
+            };
+            (string(""), status)
+        }
+        _ => (string(""), fact.status),
+    }
+}
+
+fn profile_type(facts: &Facts<'_>) -> Cell {
+    let name = match facts.kind_word() {
+        "aimcp" => "AIMCP",
+        "http" | "http2" | "http-compression" | "http-proxy-connect" | "web-acceleration" => "HTTP",
+        "tcp" => "TCP",
+        "udp" => "UDP",
+        "client-ssl" => "CLIENT_SSL",
+        "server-ssl" => "SERVER_SSL",
+        "ftp" => "FTP",
+        "dns" => "DNS",
+        "sip" => "SIP",
+        "diameter" => "DIAMETER",
+        "fix" => "FIX",
+        "radius" => "RADIUS",
+        "mqtt" => "MQTT",
+        "websocket" => "WEBSOCKET",
+        "stream" => "STREAM",
+        "sse" => "SSE",
+        "html" => "HTML",
+        "json" => "JSON",
+        "rewrite" => "REWRITE",
+        "fasthttp" => "FASTHTTP",
+        "fastl4" => "FASTL4",
+        "one-connect" => "ONE_CONNECT",
+        _ => "OTHER",
+    };
+    stated(string(format!("ProfileType.{name}")))
+}
+
+fn data_group_kind(facts: &Facts<'_>) -> Cell {
+    let name = match facts.kind_word() {
+        "external" => "EXTERNAL",
+        _ => "INTERNAL",
+    };
+    stated(string(format!("DataGroupType.{name}")))
+}
+
+/// The strategy of an LTM policy, without its folder.
+fn strategy(facts: &Facts<'_>) -> Cell {
+    let (text, status) = text(facts, "strategy");
+    let name = text.rsplit('/').next().unwrap_or_default();
+    match name {
+        "" => (string("first-match"), status),
+        name => (string(name), status),
+    }
+}
+
+/// The rules in the order of their numbers.
+fn policy_rules(facts: &Facts<'_>) -> Cell {
+    let (mut rules, status) = facts.entries("rules");
+    // The view holds the conditions of a rule from REST without their keys.
+    if rules.iter().any(|rule| !rule.is_block()) {
+        return (Value::List(Vec::new()), FieldStatus::Unstructured);
+    }
+    let ordinal = |rule: &Facts<'_>| text(rule, "ordinal").0.parse::<i64>().unwrap_or(0);
+    rules.sort_by_cached_key(|rule| (ordinal(rule), rule.name.clone()));
+    let rules = rules.iter().map(|rule| {
+        Fields::named(&rule.name)
+            .read(
+                rule,
+                &[
+                    Number("ordinal"),
+                    ListWith("conditions", |rule| {
+                        numbered(rule, "conditions", policy_condition)
+                    }),
+                    ListWith("actions", |rule| numbered(rule, "actions", policy_action)),
+                ],
+            )
+            .part("ltm policy-rule", rule.name.clone())
+    });
+    (Value::List(rules.collect()), status)
+}
+
+/// The entries that have a number for a name, in the order of the numbers.
+fn numbered(facts: &Facts<'_>, name: &str, entry: fn(i64, &Facts<'_>) -> Value) -> Cell {
+    let (entries, status) = facts.entries(name);
+    let mut entries: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| Some((entry.name.parse::<i64>().ok()?, entry)))
+        .collect();
+    entries.sort_by_key(|(number, _)| *number);
+    let entries = entries
+        .into_iter()
+        .map(|(number, facts)| entry(number, facts));
+    (Value::List(entries.collect()), status)
+}
+
+/// The last keyword without a value that is one of `words`, or the first.
+fn keyword(facts: &Facts<'_>, words: &[&str], first: bool) -> String {
+    let mut found = facts.keywords().filter(|word| words.contains(word));
+    let found = if first { found.next() } else { found.last() };
+    found.unwrap_or_default().to_owned()
+}
+
+fn first_text(facts: &Facts<'_>, names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| text(facts, name).0)
+        .find(|text| !text.is_empty())
+        .unwrap_or_default()
+}
+
+fn policy_condition(index: i64, facts: &Facts<'_>) -> Value {
+    let mut fields = Fields::default();
+    fields.put("index", stated(Value::Int(index)));
+    fields.put(
+        "operand",
+        stated(Value::Str(keyword(facts, POLICY_OPERANDS, true))),
+    );
+    fields.put(
+        "selector",
+        stated(Value::Str(keyword(facts, POLICY_SELECTORS, true))),
+    );
+    let operator = keyword(facts, POLICY_OPERATORS, false);
+    let operator = if operator.is_empty() {
+        (string("equals"), FieldStatus::Default)
+    } else {
+        stated(Value::Str(operator))
+    };
+    fields.put("operator", operator);
+    fields.put("values", list(facts, "values"));
+    fields.put(
+        "name",
+        stated(Value::Str(first_text(facts, &["name", "tm-name"]))),
+    );
+    fields.put("negate", flag(facts, "not"));
+    fields.put("case-insensitive", flag(facts, "case-insensitive"));
+    fields.put(
+        "event",
+        stated(Value::Str(keyword(facts, POLICY_EVENTS, false))),
+    );
+    fields.part("ltm policy-condition", index.to_string())
+}
+
+fn policy_action(index: i64, facts: &Facts<'_>) -> Value {
+    let mut fields = Fields::default();
+    fields.put("index", stated(Value::Int(index)));
+    fields.put(
+        "target",
+        stated(Value::Str(keyword(facts, POLICY_TARGETS, true))),
+    );
+    fields.put(
+        "verb",
+        stated(Value::Str(keyword(facts, POLICY_VERBS, true))),
+    );
+    fields.put("pool", path(facts, "pool", "ltm pool"));
+    fields.put("location", word(facts, "location"));
+    fields.put(
+        "name",
+        stated(Value::Str(first_text(facts, &["name", "tm-name"]))),
+    );
+    let mut fields = fields.read(facts, &[Words(&["value", "path", "query", "host"])]);
+    fields.put(
+        "event",
+        stated(Value::Str(keyword(facts, POLICY_EVENTS, false))),
+    );
+    fields.part("ltm policy-action", index.to_string())
+}
+
+const POLICY_OPERANDS: &[&str] = &[
+    "http-method",
+    "geoip",
+    "http-cookie",
+    "http-version",
+    "ssl-extension",
+    "http-header",
+    "http-host",
+    "http-user-agent",
+    "tcp",
+    "http-referer",
+    "http-status",
+    "ssl-cert",
+    "http-uri",
+];
+const POLICY_SELECTORS: &[&str] = &[
+    "extension",
+    "scheme",
+    "query",
+    "path",
+    "method",
+    "version",
+    "port",
+    "host",
+    "all",
+    "address",
+];
+const POLICY_OPERATORS: &[&str] = &[
+    "less",
+    "equals",
+    "less-or-equal",
+    "exists",
+    "missing",
+    "greater",
+    "contains",
+    "matches",
+    "greater-or-equal",
+    "ends-with",
+    "starts-with",
+];
+const POLICY_EVENTS: &[&str] = &[
+    "websocket-request",
+    "response",
+    "client-accepted",
+    "server-connected",
+    "ssl-client-hello",
+    "proxy-response",
+    "ssl-server-hello",
+    "proxy-request",
+    "request",
+    "websocket-response",
+];
+const POLICY_TARGETS: &[&str] = &[
+    "http-cookie",
+    "shutdown",
+    "http-header",
+    "http-uri",
+    "http-host",
+    "tcp",
+    "http-reply",
+    "forward",
+    "log",
+];
+const POLICY_VERBS: &[&str] = &[
+    "redirect", "enable", "reset", "insert", "rewrite", "disable", "drop", "select", "replace",
+    "remove",
+];
+
+const NTP_FLAGS: &[&str] = &[
+    "ignore",
+    "kod",
+    "limited",
+    "low-priority-trap",
+    "no-modify",
+    "no-peer",
+    "no-query",
+    "no-serve-packets",
+    "no-trap",
+    "no-trust",
+];
+
+fn ntp_restrictions(facts: &Facts<'_>) -> Cell {
+    let flags = |entry: &Facts<'_>| {
+        let on = NTP_FLAGS
+            .iter()
+            .filter(|flag| text(entry, flag).0 == "enabled")
+            .map(|flag| string(*flag));
+        stated(Value::List(on.collect()))
+    };
+    each(facts, "restrict", |entry| {
+        Fields::named(&entry.name)
+            .read(
+                entry,
+                &[
+                    Words(&["address", "mask", "default-entry"]),
+                    ListWith("flags", flags),
+                    Words(&["description"]),
+                ],
+            )
+            .object()
+    })
+}
+
+fn words_of(facts: &Facts<'_>, name: &str, words: &'static [&'static str]) -> Cell {
+    each(facts, name, |entry| {
+        Fields::named(&entry.name)
+            .read(entry, &[Words(words)])
+            .object()
+    })
+}
+
+fn snmp_users(facts: &Facts<'_>) -> Cell {
+    words_of(
+        facts,
+        "users",
+        &[
+            "username",
+            "security-level",
+            "auth-protocol",
+            "privacy-protocol",
+            "oid-subset",
+            "description",
+        ],
+    )
+}
+
+fn snmp_traps(facts: &Facts<'_>) -> Cell {
+    words_of(
+        facts,
+        "traps",
+        &[
+            "host",
+            "port",
+            "version",
+            "community",
+            "security-name",
+            "security-level",
+            "auth-protocol",
+            "privacy-protocol",
+            "network",
+            "description",
+        ],
+    )
+}
+
+fn snmp_process_monitors(facts: &Facts<'_>) -> Cell {
+    words_of(
+        facts,
+        "process-monitors",
+        &["process", "max-processes", "min-processes", "description"],
+    )
+}
+
+fn snmp_disk_monitors(facts: &Facts<'_>) -> Cell {
+    words_of(
+        facts,
+        "disk-monitors",
+        &["partition", "min-space", "description"],
+    )
+}
+
+fn unicast_addresses(facts: &Facts<'_>) -> Cell {
+    let (entries, status) = facts.entries("unicast-address");
+    let addresses = entries
+        .iter()
+        .map(|entry| text(entry, "ip").0)
+        .filter(|address| !address.is_empty())
+        .map(Value::Str);
+    (Value::List(addresses.collect()), status)
+}
+
+/// The addresses of a DNS server, which its devices have.
+fn server_addresses(facts: &Facts<'_>) -> Cell {
+    let (devices, status) = facts.entries("devices");
+    let addresses = devices.iter().flat_map(|device| {
+        // The adaptor gives one text with a space between the addresses.
+        let items = device.items("addresses").0;
+        let items = items.iter().flat_map(|item| item.split_whitespace());
+        items.map(string).collect::<Vec<_>>()
+    });
+    (Value::List(addresses.collect()), status)
+}
+
+/// The addresses that a DNS server balances. They link it to other devices.
+fn server_destinations(facts: &Facts<'_>) -> Cell {
+    let (servers, status) = facts.entries("virtual-servers");
+    let destinations = servers
+        .iter()
+        .map(|server| text(server, "destination").0)
+        .filter(|destination| !destination.is_empty())
+        .map(Value::Str);
+    (Value::List(destinations.collect()), status)
+}
+
+fn gtm_pool_members(facts: &Facts<'_>) -> Cell {
+    each(facts, "members", |member| {
+        Fields::named(&member.name)
+            .read(
+                member,
+                &[
+                    Words(&["service-port", "order", "member-order", "ratio"]),
+                    With("monitor", monitor),
+                    Words(&["static-target"]),
+                    State,
+                    Words(&["description"]),
+                ],
+            )
+            .object()
+    })
+}
+
+/// Newer versions write the record type before the name.
+fn last_resort_pool(facts: &Facts<'_>) -> Cell {
+    let (text, status) = text(facts, "last-resort-pool");
+    let name = text
+        .split_once(char::is_whitespace)
+        .map_or(text.as_str(), |(_, name)| name.trim_start());
+    (path_ref(name, "gtm pool"), status)
+}
+
+fn item_type(facts: &Facts<'_>) -> Cell {
+    word(facts, "item-type")
+}
+
+/// One side of a firewall rule.
+fn endpoint(facts: &Facts<'_>, side: &str) -> Cell {
+    let fact = facts.field(side);
+    let block = match &fact.content {
+        Content::Block(block) => block.as_str(),
+        _ => "",
+    };
+    let fields = Fields::default().read(
+        &facts.entry("", block),
+        &[
+            List("addresses"),
+            Paths("address-lists", "security firewall address-list"),
+            List("ports"),
+            Paths("port-lists", "security firewall port-list"),
+        ],
+    );
+    (fields.object(), fact.status)
+}
+
+fn firewall_rules(facts: &Facts<'_>) -> Cell {
+    each(facts, "rules", |rule| {
+        Fields::named(&rule.name)
+            .read(
+                rule,
+                &[
+                    Words(&["action", "ip-protocol"]),
+                    With("log", |rule| {
+                        let (_, status) = flag(rule, "log");
+                        (Value::Bool(status == FieldStatus::Stated), status)
+                    }),
+                    With("source", |rule| endpoint(rule, "source")),
+                    With("destination", |rule| endpoint(rule, "destination")),
+                    Words(&["rule-list"]),
+                ],
+            )
+            .object()
+    })
+}
+
+/// The rule lists that the rules of a policy name.
+fn rule_lists(facts: &Facts<'_>, kind: &str) -> Cell {
+    let (rules, status) = facts.entries("rules");
+    let lists = rules
+        .iter()
+        .map(|rule| text(rule, "rule-list").0)
+        .filter(|name| !name.is_empty())
+        .map(|name| path_ref(&name, kind));
+    (Value::List(lists.collect()), status)
+}
+
+fn firewall_rule_lists(facts: &Facts<'_>) -> Cell {
+    rule_lists(facts, "security firewall rule-list")
+}
+
+fn nat_rule_lists(facts: &Facts<'_>) -> Cell {
+    rule_lists(facts, "security nat rule-list")
+}
+
+/// The projection of a kind.
+fn projection(kind: &str) -> Option<&'static Projection> {
+    PROJECTIONS.iter().find(|known| known.kind == kind)
+}
+
+/// The projections of a module, in the order of the table.
+fn module_kinds(module: &str) -> impl Iterator<Item = &'static Projection> + '_ {
+    PROJECTIONS.iter().filter(move |known| {
+        known
+            .kind
+            .strip_prefix(module)
+            .is_some_and(|rest| rest.starts_with(' '))
     })
 }
 
 /// Every projected kind. One such as `ltm monitor` stands for a family.
 pub fn kinds() -> impl Iterator<Item = &'static str> + Clone {
-    KINDS.iter().map(|(kind, _)| *kind)
+    PROJECTIONS.iter().map(|known| known.kind)
+}
+
+/// The kinds that have a type as their last word.
+const FAMILIES: &[&str] = &[
+    "ltm profile",
+    "ltm monitor",
+    "ltm persistence",
+    "ltm data-group",
+    "gtm pool",
+    "gtm wideip",
+    "apm policy agent",
+];
+
+/// The projected kind of a tmsh kind, such as `ltm monitor` for
+/// `ltm monitor http`.
+#[must_use]
+pub fn projected(kind: &str) -> Option<&'static str> {
+    let family = || {
+        let (family, _) = kind.rsplit_once(' ')?;
+        FAMILIES.contains(&family).then(|| projection(family))?
+    };
+    Some(projection(kind).or_else(family)?.kind)
 }
 
 /// The fields that a query can name on an object of a tmsh kind, such as
 /// `ltm monitor http`, and whether the value is a list. Empty for a kind
 /// without a projection.
 #[must_use]
-pub fn fields_of(kind: &str) -> Rc<BTreeMap<String, bool>> {
-    thread_local! {
-        static FIELDS: RefCell<HashMap<String, Rc<BTreeMap<String, bool>>>> = RefCell::default();
+pub fn fields_of(kind: &str) -> BTreeMap<&'static str, bool> {
+    let mut fields = BTreeMap::new();
+    let Some(known) = projected(kind).and_then(projection) else {
+        return fields;
+    };
+    fields.extend([("name", false), ("full-path", false)]);
+    for row in known.rows {
+        match row {
+            Words(names) => fields.extend(names.iter().map(|name| (*name, false))),
+            Flag(name) | Number(name) | Path(name, _) | With(name, _) => {
+                fields.insert(name, false);
+            }
+            Paths(name, _) | List(name) | ListWith(name, _) => {
+                fields.insert(name, true);
+            }
+            State => {
+                fields.insert("state", false);
+            }
+            Refs => {
+                fields.insert("refs", false);
+            }
+        }
     }
-    if let Some(known) = FIELDS.with_borrow(|fields| fields.get(kind).cloned()) {
-        return known;
-    }
-    let text = format!("{kind} /Common/x {{ }}\n{kind} {{ }}\n");
-    let config = parse_bigip_conf(&text, "Common");
-    let root = Root::bigip("", text, config);
-    let fields: BTreeMap<String, bool> = root
-        .config
-        .objects
-        .iter()
-        .filter_map(|placed| Some((placed_kind(placed)?, placed)))
-        .flat_map(|(kind, placed)| project_fields(kind, &placed.object, &root))
-        .map(|(name, value)| (name, matches!(value, Value::List(_))))
-        .collect();
-    let fields = Rc::new(fields);
-    FIELDS.with_borrow_mut(|known| known.insert(kind.to_owned(), Rc::clone(&fields)));
     fields
+}
+
+/// `kind field` for each field that a device gave, and that its view holds in
+/// a form that a query cannot read.
+#[must_use]
+pub fn unstructured(view: &View) -> BTreeSet<String> {
+    let objects = Objects::from_views(std::slice::from_ref(view));
+    let mut lost = BTreeSet::new();
+    for found in &objects.found {
+        let fields = project_fields(found, &objects.facts(found, ""));
+        for (name, status) in fields.statuses {
+            if status == FieldStatus::Unstructured {
+                lost.insert(format!("{} {name}", found.kind));
+            }
+        }
+    }
+    lost
 }
 
 /// Every projected kind as `(tmsh_kind, label)`, for the docs gate that holds
 /// `--help-dsl`'s MODULES section to this table.
 #[cfg(test)]
 pub(crate) fn documented_kind_labels() -> impl Iterator<Item = (&'static str, &'static str)> {
-    KINDS.iter().copied()
-}
-
-/// Whether *kind* is a projected leaf object kind. Used by
-/// `Container.is_object_kind`.
-fn is_object_kind_alias(kind: &str) -> bool {
-    KINDS.iter().any(|(k, _)| *k == kind)
-}
-
-/// Map a kind to its label (for `PathRef` container navigation).
-fn kind_to_label(kind: &str) -> Option<&'static str> {
-    KINDS
-        .iter()
-        .find(|(k, _)| *k == kind)
-        .map(|(_, label)| *label)
+    PROJECTIONS.iter().map(|known| (known.kind, known.label))
 }
 
 // Entry building
 
 fn build_entries(container: &Container) -> IndexMap<String, Value> {
     let root = &container.root;
-
-    // Synthetic `<root>`: one Container per module.
-    if container.kind == "<root>" {
-        let mut out = IndexMap::new();
-        for module in MODULE_NAMES {
-            out.insert(
-                (*module).to_owned(),
-                Value::Container(Container::new(*module, Rc::clone(root))),
-            );
-        }
-        return out;
-    }
-
-    // Module-level container (`.ltm` / `.gtm`): one Container per covered kind.
-    if MODULE_NAMES.contains(&container.kind.as_str()) {
-        let mut out = IndexMap::new();
-        for (label, tmsh_kind) in module_kinds(&container.kind) {
-            out.insert(
-                label.to_owned(),
-                Value::Container(Container::new(tmsh_kind, Rc::clone(root))),
-            );
-        }
-        return out;
-    }
-
-    // Leaf kind container: project each object of this kind.
+    let child = |kind: &str| Value::Container(Container::new(kind, Rc::clone(root)));
     let kind = container.kind.as_str();
-    if !is_object_kind_alias(kind) {
+    if kind == "<root>" {
+        return MODULE_NAMES
+            .iter()
+            .map(|module| ((*module).to_owned(), child(module)))
+            .collect();
+    }
+    if MODULE_NAMES.contains(&kind) {
+        return module_kinds(kind)
+            .map(|known| (known.label.to_owned(), child(known.kind)))
+            .collect();
+    }
+    if projection(kind).is_none() {
         return IndexMap::new();
     }
     root.touch([kind]);
-    let mut out = IndexMap::new();
-    for placed in &root.config.objects {
-        if placed_kind(placed) != Some(kind) {
-            continue;
-        }
-        let ref_value = build_object_ref(kind, &placed.full_path, &placed.object, root);
-        out.insert(placed.full_path.clone(), ref_value);
-    }
-    out
-}
-
-/// The tmsh kind of a placed object, restricted to the covered subset.
-fn placed_kind(placed: &Placed) -> Option<&'static str> {
-    match &placed.object {
-        ModelObject::VirtualServer(_) => Some("ltm virtual"),
-        ModelObject::VirtualAddress(_) => Some("ltm virtual-address"),
-        ModelObject::Pool(_) => Some("ltm pool"),
-        ModelObject::Node(_) => Some("ltm node"),
-        ModelObject::Rule(_) => Some("ltm rule"),
-        ModelObject::Profile(_) => Some("ltm profile"),
-        ModelObject::Monitor(_) => Some("ltm monitor"),
-        ModelObject::Persistence(_) => Some("ltm persistence"),
-        ModelObject::SnatPool(_) => Some("ltm snatpool"),
-        ModelObject::Policy(_) => Some("ltm policy"),
-        ModelObject::DataGroup(_) => Some("ltm data-group"),
-        ModelObject::LtmSnatTranslation(_) => Some("ltm snat-translation"),
-        ModelObject::NetRoute(_) => Some("net route"),
-        ModelObject::NetVlan(_) => Some("net vlan"),
-        ModelObject::NetSelf(_) => Some("net self"),
-        ModelObject::NetRouteDomain(_) => Some("net route-domain"),
-        ModelObject::NetPortList(_) => Some("net port-list"),
-        ModelObject::NetInterface(_) => Some("net interface"),
-        ModelObject::NetDnsResolver(_) => Some("net dns-resolver"),
-        ModelObject::NetTunnel(_) => Some("net tunnels tunnel"),
-        ModelObject::NetStp(_) => Some("net stp"),
-        ModelObject::SysDns(_) => Some("sys dns"),
-        ModelObject::SysNtp(_) => Some("sys ntp"),
-        ModelObject::SysSnmp(_) => Some("sys snmp"),
-        ModelObject::SysGlobalSettings(_) => Some("sys global-settings"),
-        ModelObject::SysProvision(_) => Some("sys provision"),
-        ModelObject::SysFolder(_) => Some("sys folder"),
-        ModelObject::SysFileSslCert(_) => Some("sys file ssl-cert"),
-        ModelObject::SysFileSslKey(_) => Some("sys file ssl-key"),
-        ModelObject::SysManagementRoute(_) => Some("sys management-route"),
-        ModelObject::CmCert(_) => Some("cm cert"),
-        ModelObject::CmKey(_) => Some("cm key"),
-        ModelObject::CmDevice(_) => Some("cm device"),
-        ModelObject::CmDeviceGroup(_) => Some("cm device-group"),
-        ModelObject::CmTrafficGroup(_) => Some("cm traffic-group"),
-        ModelObject::CmTrustDomain(_) => Some("cm trust-domain"),
-        ModelObject::CmHaGroup(_) => Some("cm ha-group"),
-        ModelObject::ApmPolicyAccessPolicy(_) => Some("apm policy access-policy"),
-        ModelObject::ApmPolicyItem(_) => Some("apm policy policy-item"),
-        ModelObject::ApmPolicyAgent(_) => Some("apm policy agent"),
-        ModelObject::ApmPolicyCustomizationSource(_) => Some("apm policy customization-source"),
-        ModelObject::ApmOauthDbInstance(_) => Some("apm oauth db-instance"),
-        ModelObject::ApmEphemeralAuthSshSecurityConfig(_) => {
-            Some("apm ephemeral-auth ssh-security-config")
-        }
-        ModelObject::ApmReportDefaultReport(_) => Some("apm report default-report"),
-        ModelObject::GtmDatacenter(_) => Some("gtm datacenter"),
-        ModelObject::GtmServer(_) => Some("gtm server"),
-        ModelObject::GtmPool(_) => Some("gtm pool"),
-        ModelObject::GtmWideip(_) => Some("gtm wideip"),
-        ModelObject::GtmListener(_) => Some("gtm listener"),
-        ModelObject::SecurityFirewallPolicy(_) => Some("security firewall policy"),
-        ModelObject::SecurityFirewallRuleList(_) => Some("security firewall rule-list"),
-        ModelObject::SecurityFirewallAddressList(_) => Some("security firewall address-list"),
-        ModelObject::SecurityFirewallPortList(_) => Some("security firewall port-list"),
-        ModelObject::SecurityNatPolicy(_) => Some("security nat policy"),
-        ModelObject::SecurityNatSourceTranslation(_) => Some("security nat source-translation"),
-        ModelObject::SecurityNatDestinationTranslation(_) => {
-            Some("security nat destination-translation")
-        }
-        _ => None,
-    }
+    let found = root.objects().found.iter();
+    found
+        .filter(|found| found.kind == kind)
+        .map(|found| (found.name.clone(), build_object_ref(found, root)))
+        .collect()
 }
 
 // ObjectRef building
 
-fn build_object_ref(kind: &str, full_path: &str, obj: &ModelObject, root: &Rc<Root>) -> Value {
-    let cache_key = (kind.to_owned(), full_path.to_owned());
+fn build_object_ref(found: &Found, root: &Rc<Root>) -> Value {
+    let cache_key = (found.kind.to_owned(), found.name.clone());
     if let Some(cached) = root.object_cache.borrow().get(&cache_key) {
         return Value::ObjectRef(Rc::clone(cached));
     }
-
-    let fields = project_fields(kind, obj, root);
-    let stanza_slot = stanza_slot_for(obj, root);
-    let field_slots = collect_field_slots(obj, &fields, root);
+    let objects = root.objects();
+    let mut fields = project_fields(found, &objects.facts(found, &root.source));
+    if let Some(refs) = fields.values.get_mut("refs") {
+        *refs = rule_refs_value(&found.name, root);
+    }
+    let stanza_slot = found
+        .stanza
+        .and_then(|(start, end)| slot(root, scan_back_to_line_start(&root.source, start), end));
+    let mut field_slots = IndexMap::new();
+    let mut member_slots = Vec::new().into_iter();
+    // The slots are in the text after the header.
+    if let Some((start, end)) = found.stanza
+        && let Some(stanza) = root.source.get(start..end)
+        && let Some(open) = stanza.find('{')
+    {
+        let body = &stanza[open..];
+        for (key, from, to, _) in iter_top_level_scalar_slots(body) {
+            if fields.values.contains_key(&key)
+                && let Some(slot) = slot(root, start + open + from, start + open + to)
+            {
+                field_slots.insert(key, slot);
+            }
+        }
+        if found.kind == "ltm pool" {
+            member_slots = pool_member_slots(body, start + open, root).into_iter();
+        }
+    }
+    let uri = &root.uri;
+    let provenance = objects.provenance(found);
+    for value in fields.values.values_mut() {
+        locate(value, uri, &provenance, &mut member_slots);
+    }
 
     let object_ref = Rc::new(ObjectRef {
-        kind: kind.to_owned(),
-        full_path: full_path.to_owned(),
-        fields,
+        kind: found.kind.to_owned(),
+        full_path: found.name.clone(),
+        fields: fields.values,
+        statuses: fields.statuses,
+        provenance: Some(provenance),
         field_slots,
         stanza_slot,
-        config_uri: root.uri.clone(),
+        config_uri: uri.clone(),
     });
     root.object_cache
         .borrow_mut()
@@ -492,20 +2210,100 @@ fn build_object_ref(kind: &str, full_path: &str, obj: &ModelObject, root: &Rc<Ro
     Value::ObjectRef(object_ref)
 }
 
-/// Build the whole-stanza slot from the object's range, extending back to
-/// the header's line start.
-fn stanza_slot_for(obj: &ModelObject, root: &Rc<Root>) -> Option<FieldSlot> {
-    let rng = model_range(obj)?;
-    let start = rng.start.offset as usize;
-    let end = rng.end.offset as usize;
-    let header_start = scan_back_to_line_start(&root.source, start);
-    let raw_text = root.source.get(header_start..end)?.to_owned();
+fn project_fields(found: &Found, facts: &Facts<'_>) -> Fields {
+    // These are in no partition, so a `/` in the name is part of it.
+    let name = match found.kind {
+        "net interface" | "sys provision" => found.name.as_str(),
+        _ => found.name.rsplit('/').next().unwrap_or_default(),
+    };
+    let mut fields = Fields::named(name);
+    fields.put("full-path", stated(string(&found.name)));
+    let rows = projection(found.kind).map_or(&[][..], |known| known.rows);
+    fields.read(facts, rows)
+}
+
+fn slot(root: &Root, start: usize, end: usize) -> Option<FieldSlot> {
     Some(FieldSlot {
         source_uri: root.uri.clone(),
-        start: header_start,
+        start,
         end,
-        raw_text,
+        raw_text: root.source.get(start..end)?.to_owned(),
     })
+}
+
+/// Gives each part its source, and its slots if it has any.
+fn locate(
+    value: &mut Value,
+    uri: &str,
+    provenance: &Provenance,
+    slots: &mut dyn Iterator<Item = IndexMap<String, FieldSlot>>,
+) {
+    match value {
+        Value::List(items) => {
+            for item in items {
+                locate(item, uri, provenance, slots);
+            }
+        }
+        Value::ObjectRef(part) => {
+            if let Some(part) = Rc::get_mut(part) {
+                uri.clone_into(&mut part.config_uri);
+                part.provenance = Some(provenance.clone());
+                part.field_slots = slots.next().unwrap_or_default();
+                for value in part.fields.values_mut() {
+                    locate(value, uri, provenance, &mut std::iter::empty());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The places of the settings of each pool member, so an edit can change one.
+/// `body` starts with its brace, at `start` in the source.
+fn pool_member_slots(body: &str, start: usize, root: &Root) -> Vec<IndexMap<String, FieldSlot>> {
+    let settings = parse_properties_with_spans(&body[1..]);
+    let members = settings.into_iter().find(|(key, _)| key == "members");
+    let Some((
+        _,
+        Property {
+            value,
+            value_start: Some(at),
+            ..
+        },
+    )) = members
+    else {
+        return Vec::new();
+    };
+    let start = start + 1 + at;
+    let mut seen = HashSet::new();
+    parse_keyed_block_entries_with_offsets(&value)
+        .into_iter()
+        .filter(|entry| seen.insert(entry.0.clone()))
+        .map(|(_, entry, _, _, from, ..)| {
+            let settings = parse_properties_with_spans(&entry).into_iter();
+            let slots = settings.filter_map(|(key, setting)| {
+                let (first, last) = setting.value_start.zip(setting.value_end)?;
+                let start = start + from;
+                Some((key, slot(root, start + first, start + last)?))
+            });
+            slots.collect()
+        })
+        .collect()
+}
+
+/// The `refs` of an iRule: what it uses, one link away, as `refs()` and
+/// `f5 grep` find it.
+fn rule_refs_value(rule: &str, root: &Rc<Root>) -> Value {
+    let (pools, persists, data_groups) = crate::builtins::extract_rule_refs(rule, root);
+    let mut fields = Fields::default();
+    for (name, paths, kind) in [
+        ("pools", pools, "ltm pool"),
+        ("persists", persists, "ltm persistence"),
+        ("data-groups", data_groups, "ltm data-group"),
+    ] {
+        fields.put(name, stated(list_of(&paths, |path| path_ref(path, kind))));
+    }
+    fields.part("ltm rule-refs", rule.to_owned())
 }
 
 fn scan_back_to_line_start(source: &str, offset: usize) -> usize {
@@ -517,106 +2315,7 @@ fn scan_back_to_line_start(source: &str, offset: usize) -> usize {
     i
 }
 
-fn model_range(obj: &ModelObject) -> Option<bigip_conf::range::Range> {
-    match obj {
-        ModelObject::VirtualServer(o) => o.range,
-        ModelObject::VirtualAddress(o) => o.range,
-        ModelObject::Pool(o) => o.range,
-        ModelObject::Node(o) => o.range,
-        ModelObject::Rule(o) => o.range,
-        ModelObject::Profile(o) => o.range,
-        ModelObject::Monitor(o) => o.range,
-        ModelObject::Persistence(o) => o.range,
-        ModelObject::SnatPool(o) => o.range,
-        ModelObject::Policy(o) => o.range,
-        ModelObject::DataGroup(o) => o.range,
-        ModelObject::LtmSnatTranslation(o) => o.range,
-        ModelObject::NetRoute(o) => o.range,
-        ModelObject::NetVlan(o) => o.range,
-        ModelObject::NetSelf(o) => o.range,
-        ModelObject::NetRouteDomain(o) => o.range,
-        ModelObject::NetPortList(o) => o.range,
-        ModelObject::NetInterface(o) => o.range,
-        ModelObject::NetDnsResolver(o) => o.range,
-        ModelObject::NetTunnel(o) => o.range,
-        ModelObject::NetStp(o) => o.range,
-        ModelObject::SysDns(o) => o.range,
-        ModelObject::SysNtp(o) => o.range,
-        ModelObject::SysSnmp(o) => o.range,
-        ModelObject::SysGlobalSettings(o) => o.range,
-        ModelObject::SysProvision(o) => o.range,
-        ModelObject::SysFolder(o) => o.range,
-        ModelObject::SysFileSslCert(o) => o.range,
-        ModelObject::SysFileSslKey(o) => o.range,
-        ModelObject::SysManagementRoute(o) => o.range,
-        ModelObject::CmCert(o) => o.range,
-        ModelObject::CmKey(o) => o.range,
-        ModelObject::CmDevice(o) => o.range,
-        ModelObject::CmDeviceGroup(o) => o.range,
-        ModelObject::CmTrafficGroup(o) => o.range,
-        ModelObject::CmTrustDomain(o) => o.range,
-        ModelObject::CmHaGroup(o) => o.range,
-        ModelObject::ApmPolicyAccessPolicy(o) => o.range,
-        ModelObject::ApmPolicyItem(o) => o.range,
-        ModelObject::ApmPolicyAgent(o) => o.range,
-        ModelObject::ApmPolicyCustomizationSource(o) => o.range,
-        ModelObject::ApmOauthDbInstance(o) => o.range,
-        ModelObject::ApmEphemeralAuthSshSecurityConfig(o) => o.range,
-        ModelObject::ApmReportDefaultReport(o) => o.range,
-        ModelObject::GtmDatacenter(o) => o.range,
-        ModelObject::GtmServer(o) => o.range,
-        ModelObject::GtmPool(o) => o.range,
-        ModelObject::GtmWideip(o) => o.range,
-        ModelObject::GtmListener(o) => o.range,
-        ModelObject::SecurityFirewallPolicy(o) => o.range,
-        ModelObject::SecurityFirewallRuleList(o) => o.range,
-        ModelObject::SecurityFirewallAddressList(o) => o.range,
-        ModelObject::SecurityFirewallPortList(o) => o.range,
-        ModelObject::SecurityNatPolicy(o) => o.range,
-        ModelObject::SecurityNatSourceTranslation(o) => o.range,
-        ModelObject::SecurityNatDestinationTranslation(o) => o.range,
-        _ => None,
-    }
-}
-
 // Field-slot byte-range discovery
-
-/// Locate each top-level scalar property's value span inside its stanza.
-///
-/// Returns a map of TMSH field name → [`FieldSlot`] for every field that
-/// appears as a single-line `key value` property in the source *and* is a
-/// known projected field. Compound list / sub-block values and identity
-/// fields (whose location is the header) are simply absent.
-fn collect_field_slots(
-    obj: &ModelObject,
-    fields: &IndexMap<String, Value>,
-    root: &Rc<Root>,
-) -> IndexMap<String, FieldSlot> {
-    let Some(rng) = model_range(obj) else {
-        return IndexMap::new();
-    };
-    let body_start = rng.start.offset as usize;
-    let body_end = rng.end.offset as usize;
-    let Some(body_text) = root.source.get(body_start..body_end) else {
-        return IndexMap::new();
-    };
-    let mut slots: IndexMap<String, FieldSlot> = IndexMap::new();
-    for (key, value_start, value_end, value_text) in iter_top_level_scalar_slots(body_text) {
-        if !fields.contains_key(&key) {
-            continue;
-        }
-        slots.insert(
-            key,
-            FieldSlot {
-                source_uri: root.uri.clone(),
-                start: body_start + value_start,
-                end: body_start + value_end,
-                raw_text: value_text,
-            },
-        );
-    }
-    slots
-}
 
 /// Yield `(key, value_start, value_end, value_text)` for scalar lines at the
 /// stanza's top brace-depth.
@@ -723,1764 +2422,6 @@ fn brace_depth_after_line(line: &str, depth: i32) -> i32 {
     depth
 }
 
-// Per-kind field projection
-
-fn project_fields(kind: &str, obj: &ModelObject, root: &Rc<Root>) -> IndexMap<String, Value> {
-    match (kind, obj) {
-        ("ltm virtual", ModelObject::VirtualServer(o)) => project_virtual(o, root),
-        ("ltm virtual-address", ModelObject::VirtualAddress(o)) => project_virtual_address(o),
-        ("ltm pool", ModelObject::Pool(o)) => project_pool(o, root),
-        ("ltm node", ModelObject::Node(o)) => project_node(o, root),
-        ("ltm rule", ModelObject::Rule(o)) => project_rule(o, root),
-        ("ltm profile", ModelObject::Profile(o)) => project_profile(o, root),
-        ("ltm monitor", ModelObject::Monitor(o)) => project_monitor(o, root),
-        ("ltm persistence", ModelObject::Persistence(o)) => project_persistence(o, root),
-        ("ltm snatpool", ModelObject::SnatPool(o)) => project_snatpool(o),
-        ("ltm policy", ModelObject::Policy(o)) => project_policy(o, root),
-        ("ltm data-group", ModelObject::DataGroup(o)) => project_data_group(o),
-        ("ltm snat-translation", ModelObject::LtmSnatTranslation(o)) => project_snat_translation(o),
-        ("net route", ModelObject::NetRoute(o)) => project_net_route(o),
-        ("net vlan", ModelObject::NetVlan(o)) => project_net_vlan(o),
-        ("net self", ModelObject::NetSelf(o)) => project_net_self(o),
-        ("net route-domain", ModelObject::NetRouteDomain(o)) => project_net_route_domain(o),
-        ("net port-list", ModelObject::NetPortList(o)) => project_net_port_list(o),
-        ("net interface", ModelObject::NetInterface(o)) => project_net_interface(o),
-        ("net dns-resolver", ModelObject::NetDnsResolver(o)) => project_net_dns_resolver(o),
-        ("net tunnels tunnel", ModelObject::NetTunnel(o)) => project_net_tunnel(o),
-        ("net stp", ModelObject::NetStp(o)) => project_net_stp(o),
-        ("sys dns", ModelObject::SysDns(o)) => project_sys_dns(o),
-        ("sys ntp", ModelObject::SysNtp(o)) => project_sys_ntp(o),
-        ("sys snmp", ModelObject::SysSnmp(o)) => project_sys_snmp(o),
-        ("sys global-settings", ModelObject::SysGlobalSettings(o)) => {
-            project_sys_global_settings(o)
-        }
-        ("sys provision", ModelObject::SysProvision(o)) => project_sys_provision(o),
-        ("sys folder", ModelObject::SysFolder(o)) => project_sys_folder(o),
-        ("sys file ssl-cert", ModelObject::SysFileSslCert(o)) => project_sys_file_ssl_cert(o),
-        ("sys file ssl-key", ModelObject::SysFileSslKey(o)) => project_sys_file_ssl_key(o),
-        ("sys management-route", ModelObject::SysManagementRoute(o)) => {
-            project_sys_management_route(o)
-        }
-        ("cm cert", ModelObject::CmCert(o)) => project_cm_cert(o),
-        ("cm key", ModelObject::CmKey(o)) => project_cm_key(o),
-        ("cm device", ModelObject::CmDevice(o)) => project_cm_device(o),
-        ("cm device-group", ModelObject::CmDeviceGroup(o)) => project_cm_device_group(o),
-        ("cm traffic-group", ModelObject::CmTrafficGroup(o)) => project_cm_traffic_group(o),
-        ("cm trust-domain", ModelObject::CmTrustDomain(o)) => project_cm_trust_domain(o),
-        ("cm ha-group", ModelObject::CmHaGroup(o)) => project_cm_ha_group(o),
-        ("apm policy access-policy", ModelObject::ApmPolicyAccessPolicy(o)) => {
-            project_apm_access_policy(o)
-        }
-        ("apm policy policy-item", ModelObject::ApmPolicyItem(o)) => project_apm_policy_item(o),
-        ("apm policy agent", ModelObject::ApmPolicyAgent(o)) => project_apm_policy_agent(o),
-        ("apm policy customization-source", ModelObject::ApmPolicyCustomizationSource(o)) => {
-            project_apm_customization_source(o)
-        }
-        ("apm oauth db-instance", ModelObject::ApmOauthDbInstance(o)) => {
-            project_apm_oauth_db_instance(o)
-        }
-        (
-            "apm ephemeral-auth ssh-security-config",
-            ModelObject::ApmEphemeralAuthSshSecurityConfig(o),
-        ) => project_apm_ssh_security_config(o),
-        ("apm report default-report", ModelObject::ApmReportDefaultReport(o)) => {
-            project_apm_default_report(o)
-        }
-        ("gtm datacenter", ModelObject::GtmDatacenter(o)) => project_gtm_datacenter(o),
-        ("gtm server", ModelObject::GtmServer(o)) => project_gtm_server(o),
-        ("gtm pool", ModelObject::GtmPool(o)) => project_gtm_pool(o),
-        ("gtm wideip", ModelObject::GtmWideip(o)) => project_gtm_wideip(o),
-        ("gtm listener", ModelObject::GtmListener(o)) => project_gtm_listener(o),
-        ("security firewall policy", ModelObject::SecurityFirewallPolicy(o)) => {
-            project_fw_policy(o)
-        }
-        ("security firewall rule-list", ModelObject::SecurityFirewallRuleList(o)) => {
-            project_fw_rule_list(o)
-        }
-        ("security firewall address-list", ModelObject::SecurityFirewallAddressList(o)) => {
-            project_fw_address_list(o)
-        }
-        ("security firewall port-list", ModelObject::SecurityFirewallPortList(o)) => {
-            project_fw_port_list(o)
-        }
-        ("security nat policy", ModelObject::SecurityNatPolicy(o)) => project_nat_policy(o),
-        ("security nat source-translation", ModelObject::SecurityNatSourceTranslation(o)) => {
-            project_nat_source_translation(o)
-        }
-        (
-            "security nat destination-translation",
-            ModelObject::SecurityNatDestinationTranslation(o),
-        ) => project_nat_destination_translation(o),
-        _ => IndexMap::new(),
-    }
-}
-
-/// A small ordered field-map builder.
-struct Fields(IndexMap<String, Value>);
-
-impl Fields {
-    fn new() -> Self {
-        Fields(IndexMap::new())
-    }
-    fn s(mut self, key: &str, value: &str) -> Self {
-        self.0.insert(key.to_owned(), Value::Str(value.to_owned()));
-        self
-    }
-    fn b(mut self, key: &str, value: bool) -> Self {
-        self.0.insert(key.to_owned(), Value::Bool(value));
-        self
-    }
-    fn i(mut self, key: &str, value: i64) -> Self {
-        self.0.insert(key.to_owned(), Value::Int(value));
-        self
-    }
-    fn v(mut self, key: &str, value: Value) -> Self {
-        self.0.insert(key.to_owned(), value);
-        self
-    }
-    fn done(self) -> IndexMap<String, Value> {
-        self.0
-    }
-}
-
-/// `PathRef` value.
-fn path_ref(full_path: &str, expected_kind: &str) -> Value {
-    Value::PathRef(Rc::new(PathRef::new(full_path, expected_kind)))
-}
-
-/// A list of `PathRef`s over a structured `BigipList` whose items name
-/// other objects, taking each item's path-ish string as the target.
-fn path_ref_list(list: &BigipList, expected_kind: &str) -> Value {
-    let mut out = Vec::with_capacity(list.items.len());
-    for item in &list.items {
-        let p = list_item_string(&item.value);
-        out.push(path_ref(&p, expected_kind));
-    }
-    Value::List(out)
-}
-
-/// A list of `PathRef`s from a `Vec<String>` ref+list field.
-fn path_ref_list_strs(paths: &[String], expected_kind: &str) -> Value {
-    Value::List(paths.iter().map(|p| path_ref(p, expected_kind)).collect())
-}
-
-/// A `BigipList` projected as a list of its items' `str()` renderings
-/// (matching the JSON output over a `ListSpec`-projected `BigipList`).
-fn list_str_values(list: &BigipList) -> Value {
-    Value::List(
-        list.items
-            .iter()
-            .map(|item| Value::Str(list_item_display(&item.value)))
-            .collect(),
-    )
-}
-
-/// The string a `ListItemValue` projects to when read as a path: `Profile`
-/// and `Persistence` items give their `path`; everything else falls back to
-/// the full display rendering.
-fn list_item_string(value: &ListItemValue) -> String {
-    match value {
-        ListItemValue::Str(s) => s.clone(),
-        ListItemValue::Profile(p) => p.path.clone(),
-        ListItemValue::Persistence(p) => p.path.clone(),
-        other => list_item_display(other),
-    }
-}
-
-/// Full `str()` of a `ListItemValue` (the structured spelling used in JSON
-/// dumps of `profiles` / `persist`).
-fn list_item_display(value: &ListItemValue) -> String {
-    match value {
-        // The variants that occur in the covered LTM kinds' projected
-        // list fields (`profiles` / `persist` / `snatpool members`).
-        ListItemValue::Str(s) => s.clone(),
-        ListItemValue::Profile(p) => p.to_string(),
-        ListItemValue::Persistence(p) => p.to_string(),
-        ListItemValue::MonitorExpression(m) => m.to_string(),
-        ListItemValue::DataGroupRecord(r) => r.to_string(),
-        ListItemValue::CertKeyChain(c) => c.to_string(),
-        ListItemValue::GtmRegionMember(g) => g.to_string(),
-        ListItemValue::PoolMember(m) => m.name.clone(),
-        // FirewallRule has no Display surface and never appears in a
-        // covered LTM list field; fall back to its key-ish name.
-        ListItemValue::FirewallRule(_) => String::new(),
-    }
-}
-
-/// Project a typed value to its canonical string (the `typed=True`
-/// branch: string coercion of `raw`, or `""`).
-fn typed_str<T: std::fmt::Display>(opt: Option<&T>) -> Value {
-    Value::Str(opt.map_or_else(String::new, ToString::to_string))
-}
-
-/// Project a `monitor` field: parse the raw string as a
-/// [`MonitorExpression`] and re-render it, so `min 1 of { a b }` and its
-/// spacing variants normalise to one spelling. Empty / unparseable
-/// strings pass through verbatim.
-fn monitor_value(raw: &str) -> Value {
-    if raw.trim().is_empty() {
-        return Value::Str(String::new());
-    }
-    match MonitorExpression::try_parse(raw) {
-        Some(expr) => Value::Str(expr.to_string()),
-        None => Value::Str(raw.to_owned()),
-    }
-}
-
-fn profile_type_str(t: ProfileType) -> Value {
-    let name = match t {
-        ProfileType::Aimcp => "AIMCP",
-        ProfileType::Http => "HTTP",
-        ProfileType::Tcp => "TCP",
-        ProfileType::Udp => "UDP",
-        ProfileType::ClientSsl => "CLIENT_SSL",
-        ProfileType::ServerSsl => "SERVER_SSL",
-        ProfileType::Ftp => "FTP",
-        ProfileType::Dns => "DNS",
-        ProfileType::Sip => "SIP",
-        ProfileType::Diameter => "DIAMETER",
-        ProfileType::Fix => "FIX",
-        ProfileType::Radius => "RADIUS",
-        ProfileType::Mqtt => "MQTT",
-        ProfileType::Websocket => "WEBSOCKET",
-        ProfileType::Stream => "STREAM",
-        ProfileType::Sse => "SSE",
-        ProfileType::Html => "HTML",
-        ProfileType::Json => "JSON",
-        ProfileType::Rewrite => "REWRITE",
-        ProfileType::Fasthttp => "FASTHTTP",
-        ProfileType::Fastl4 => "FASTL4",
-        ProfileType::OneConnect => "ONE_CONNECT",
-        ProfileType::Persistence => "PERSISTENCE",
-        ProfileType::Other => "OTHER",
-    };
-    Value::Str(format!("ProfileType.{name}"))
-}
-
-fn data_group_kind_str(k: DataGroupType) -> Value {
-    let name = match k {
-        DataGroupType::Internal => "INTERNAL",
-        DataGroupType::External => "EXTERNAL",
-    };
-    Value::Str(format!("DataGroupType.{name}"))
-}
-
-fn project_virtual(o: &BigipVirtualServer, _root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("destination", typed_str(o.destination.as_ref()))
-        .v("pool", path_ref(&o.pool, "ltm pool"))
-        // `rules` / `policies` / `vlans` name other objects, so they
-        // project as PathRefs and deref on field access.
-        .v("rules", path_ref_list(&o.rules, "ltm rule"))
-        // `profiles` / `persist` carry per-item context (a context tag, a
-        // sub-block), so they project as their rendered spelling instead.
-        .v("profiles", list_str_values(&o.profiles))
-        .v("persist", list_str_values(&o.persist))
-        .v("policies", path_ref_list(&o.policies, "ltm policy"))
-        .v("snatpool", path_ref(&o.snatpool, "ltm snatpool"))
-        .s("source-address-translation", &o.source_address_translation)
-        .s("description", &o.description)
-        .s("mask", &o.mask)
-        .s("source", &o.source)
-        .s("ip-protocol", &o.ip_protocol)
-        .s("connection-limit", &o.connection_limit)
-        .s("rate-limit", &o.rate_limit)
-        .s("rate-limit-mode", &o.rate_limit_mode)
-        .s("rate-limit-dst-mask", &o.rate_limit_dst_mask)
-        .s("rate-limit-src-mask", &o.rate_limit_src_mask)
-        .s("auto-lasthop", &o.auto_lasthop)
-        .s("translate-address", &o.translate_address)
-        .s("translate-port", &o.translate_port)
-        .s("state", &o.state)
-        .s("address-status", &o.address_status)
-        .s("auto-discovery", &o.auto_discovery)
-        .s("cmp-enabled", &o.cmp_enabled)
-        .s("eviction-protected", &o.eviction_protected)
-        .b("dhcp-relay", o.dhcp_relay)
-        .b("internal", o.internal)
-        .b("ip-forward", o.ip_forward)
-        .b("l2-forward", o.l2_forward)
-        .b("reject", o.reject)
-        .s("nat64", &o.nat64)
-        .s("gtm-score", &o.gtm_score)
-        .s("mirror", &o.mirror)
-        .s(
-            "service-down-immediate-action",
-            &o.service_down_immediate_action,
-        )
-        .s("source-port", &o.source_port)
-        .s("serverssl-use-sni", &o.serverssl_use_sni)
-        .v("rate-class", path_ref(&o.rate_class, "ltm rate-class"))
-        .v(
-            "per-flow-request-access-policy",
-            path_ref(
-                &o.per_flow_request_access_policy,
-                "apm policy access-policy",
-            ),
-        )
-        .v(
-            "transparent-nexthop",
-            path_ref(&o.transparent_nexthop, "net vlan"),
-        )
-        .v("vlans", path_ref_list(&o.vlans, "net vlan"))
-        .b("vlans-disabled", o.vlans_disabled)
-        .b("vlans-enabled", o.vlans_enabled)
-        .v(
-            "fallback-persistence",
-            path_ref(&o.fallback_persistence, "ltm persistence"),
-        )
-        .v("last-hop-pool", path_ref(&o.last_hop_pool, "ltm pool"))
-        .s("fw-enforced-policy", &o.fw_enforced_policy)
-        .s("fw-staged-policy", &o.fw_staged_policy)
-        .s("flow-eviction-policy", &o.flow_eviction_policy)
-        .s("service-policy", &o.service_policy)
-        .v("auth", path_ref_list_strs(&o.auth_profiles, "ltm profile"))
-        .v("traffic-classes", str_list(&o.traffic_classes))
-        .v(
-            "clone-pools",
-            path_ref_list_strs(&o.clone_pools, "ltm pool"),
-        )
-        .done()
-}
-
-fn project_virtual_address(o: &BigipVirtualAddress) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("address", typed_str(o.address.as_ref()))
-        .s("mask", &o.mask)
-        .s("arp", &o.arp)
-        .s("icmp-echo", &o.icmp_echo)
-        .s("auto-delete", &o.auto_delete)
-        .s("connection-limit", &o.connection_limit)
-        .v(
-            "traffic-group",
-            path_ref(&o.traffic_group, "cm traffic-group"),
-        )
-        .s("inherited-traffic-group", &o.inherited_traffic_group)
-        .s("route-advertisement", &o.route_advertisement)
-        .s("server-scope", &o.server_scope)
-        .s("spanning", &o.spanning)
-        .s("unit", &o.unit)
-        .s("description", &o.description)
-        .s("state", &o.state)
-        .s("floating", &o.floating)
-        .s("traffic-group-restored", &o.traffic_group_restored)
-        .done()
-}
-
-fn project_pool(o: &BigipPool, root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("module", &o.module)
-        .v("monitor", monitor_value(&o.monitor))
-        .s("load-balancing-mode", &o.load_balancing_mode)
-        .v("members", project_pool_members(&o.members, root))
-        .s("description", &o.description)
-        .s("min-active-members", &o.min_active_members)
-        .s("min-up-members", &o.min_up_members)
-        .s("service-down-action", &o.service_down_action)
-        .s("slow-ramp-time", &o.slow_ramp_time)
-        .s("allow-snat", &o.allow_snat)
-        .s("allow-nat", &o.allow_nat)
-        .s("reselect-tries", &o.reselect_tries)
-        .s("queue-depth-limit", &o.queue_depth_limit)
-        .s("queue-time-limit", &o.queue_time_limit)
-        .s("connection-limit", &o.connection_limit)
-        .s("rate-limit", &o.rate_limit)
-        .s("ratio", &o.ratio)
-        .s("down-interval", &o.down_interval)
-        .s("interval", &o.interval)
-        .s("min-up-members-action", &o.min_up_members_action)
-        .s("min-up-members-checking", &o.min_up_members_checking)
-        .s("ip-tos-to-client", &o.ip_tos_to_client)
-        .s("ip-tos-to-server", &o.ip_tos_to_server)
-        .s("link-qos-to-client", &o.link_qos_to_client)
-        .s("link-qos-to-server", &o.link_qos_to_server)
-        .s("gateway-failsafe-device", &o.gateway_failsafe_device)
-        .s("ignore-persisted-weight", &o.ignore_persisted_weight)
-        .s("inherit-profile", &o.inherit_profile)
-        .s("queue-on-connection-limit", &o.queue_on_connection_limit)
-        .s("address-family", &o.address_family)
-        .s("autopopulate", &o.autopopulate)
-        .v("profiles", path_ref_list_strs(&o.profiles, "ltm profile"))
-        .done()
-}
-
-fn project_pool_members(members: &BigipList, root: &Rc<Root>) -> Value {
-    let mut out = Vec::new();
-    for item in &members.items {
-        if let ListItemValue::PoolMember(m) = &item.value {
-            out.push(member_object_ref(m, root));
-        }
-    }
-    Value::List(out)
-}
-
-fn member_object_ref(member: &BigipPoolMember, root: &Rc<Root>) -> Value {
-    let fields = Fields::new()
-        .s("name", &member.name)
-        .v("address", typed_str(member.address.as_ref()))
-        .i("port", member.port)
-        .v(
-            "monitor",
-            if member.monitor.is_empty() {
-                Value::Str(String::new())
-            } else {
-                path_ref(&member.monitor, "ltm monitor")
-            },
-        )
-        .s("description", &member.description)
-        .s("state", &member.state)
-        .s("ratio", &member.ratio)
-        .s("priority-group", &member.priority_group)
-        .s("connection-limit", &member.connection_limit)
-        .s("rate-limit", &member.rate_limit)
-        .done();
-    // Each captured field offset becomes a `FieldSlot` over the value span,
-    // so member properties (`address`, `description`, …) are individually
-    // editable even though the member is not a stanza of its own.
-    let mut field_slots: IndexMap<String, FieldSlot> = IndexMap::new();
-    for (key, (start, end)) in &member.field_offsets {
-        if let Some(raw_text) = root.source.get(*start..*end) {
-            field_slots.insert(
-                key.clone(),
-                FieldSlot {
-                    source_uri: root.uri.clone(),
-                    start: *start,
-                    end: *end,
-                    raw_text: raw_text.to_owned(),
-                },
-            );
-        }
-    }
-    Value::ObjectRef(Rc::new(ObjectRef {
-        kind: "ltm pool-member".to_owned(),
-        full_path: member.name.clone(),
-        fields,
-        field_slots,
-        stanza_slot: None,
-        config_uri: root.uri.clone(),
-    }))
-}
-
-fn project_node(o: &BigipNode, _root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("address", typed_str(o.address.as_ref()))
-        .s("description", &o.description)
-        .v("monitor", monitor_value(&o.monitor))
-        .s("state", &o.state)
-        .s("connection-limit", &o.connection_limit)
-        .s("rate-limit", &o.rate_limit)
-        .s("ratio", &o.ratio)
-        .v("fqdn", typed_str(o.fqdn.as_ref()))
-        .done()
-}
-
-fn project_rule(o: &BigipRule, root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("body", &o.source)
-        .s("description", &o.description)
-        // `.refs` is the synthesised reference sub-object — the same
-        // forward-walk (`max_depth=1`) `f5 grep` uses, classified into
-        // pool / persistence / data-group buckets.
-        .v("refs", rule_refs_value(o, root))
-        .done()
-}
-
-/// The synthesised `ltm rule .refs` sub-object.
-///
-/// Each ref slot is a list of [`PathRef`]s drawn from the same reference
-/// graph `f5 grep` walks (forward, `max_depth=1`), so the query DSL and the
-/// grep verb always agree on what an iRule "uses". The graph is built once
-/// per [`Root`] and memoised (see [`Root::graph`]).
-fn rule_refs_value(o: &BigipRule, root: &Rc<Root>) -> Value {
-    let (pools, persists, data_groups) = crate::builtins::extract_rule_refs(&o.full_path, root);
-    let fields = Fields::new()
-        .v("pools", path_ref_list_strs(&pools, "ltm pool"))
-        .v("persists", path_ref_list_strs(&persists, "ltm persistence"))
-        .v(
-            "data-groups",
-            path_ref_list_strs(&data_groups, "ltm data-group"),
-        )
-        .done();
-    Value::ObjectRef(Rc::new(ObjectRef {
-        kind: "ltm rule-refs".to_owned(),
-        full_path: o.full_path.clone(),
-        fields,
-        field_slots: IndexMap::new(),
-        stanza_slot: None,
-        config_uri: root.uri.clone(),
-    }))
-}
-
-fn project_profile(o: &BigipProfile, _root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("type", profile_type_str(o.profile_type))
-        .v("defaults-from", path_ref(&o.defaults_from, "ltm profile"))
-        .s("description", &o.description)
-        .s("idle-timeout", &o.idle_timeout)
-        .s("insert-xforwarded-for", &o.insert_xforwarded_for)
-        .s("request-chunking", &o.request_chunking)
-        .s("response-chunking", &o.response_chunking)
-        .s("lws-max-columns", &o.lws_max_columns)
-        .s("lws-separator", &o.lws_separator)
-        .s("server-agent-name", &o.server_agent_name)
-        .s("via-request", &o.via_request)
-        .s("via-response", &o.via_response)
-        .s("ciphers", &o.ciphers)
-        .v(
-            "cipher-group",
-            path_ref(&o.cipher_group, "ltm cipher group"),
-        )
-        .v("cert", path_ref(&o.cert, "sys file ssl-cert"))
-        .v("key", path_ref(&o.key, "sys file ssl-key"))
-        .v("chain", path_ref(&o.chain, "sys file ssl-cert"))
-        .v("ca-file", path_ref(&o.ca_file, "sys file ssl-cert"))
-        .s("crl-file", &o.crl_file)
-        .s("cert-extension-includes", &o.cert_extension_includes)
-        .s("options", &o.options)
-        .s("peer-cert-mode", &o.peer_cert_mode)
-        .s("sni-default", &o.sni_default)
-        .s("sni-require", &o.sni_require)
-        .s("server-name", &o.server_name)
-        .s("renegotiation", &o.renegotiation)
-        .s("secure-renegotiation", &o.secure_renegotiation)
-        .v(
-            "proxy-ca-cert",
-            path_ref(&o.proxy_ca_cert, "sys file ssl-cert"),
-        )
-        .v(
-            "proxy-ca-key",
-            path_ref(&o.proxy_ca_key, "sys file ssl-key"),
-        )
-        .s("keep-alive-interval", &o.keep_alive_interval)
-        .s("ip-tos-to-client", &o.ip_tos_to_client)
-        .s("ip-tos-to-server", &o.ip_tos_to_server)
-        .s("link-qos-to-client", &o.link_qos_to_client)
-        .s("link-qos-to-server", &o.link_qos_to_server)
-        .s("nagle", &o.nagle)
-        .s("reset-on-timeout", &o.reset_on_timeout)
-        .s("send-buffer-size", &o.send_buffer_size)
-        .s("receive-window-size", &o.receive_window_size)
-        .s("proxy-buffer-low", &o.proxy_buffer_low)
-        .s("proxy-buffer-high", &o.proxy_buffer_high)
-        .s("pva-acceleration", &o.pva_acceleration)
-        .s("pva-dynamic-client-packets", &o.pva_dynamic_client_packets)
-        .s("pva-dynamic-server-packets", &o.pva_dynamic_server_packets)
-        .s("loose-close", &o.loose_close)
-        .s("loose-initialization", &o.loose_initialization)
-        .s("datagram-load-balancing", &o.datagram_load_balancing)
-        .s("allow-no-payload", &o.allow_no_payload)
-        .s("source-mask", &o.source_mask)
-        .s("idle-timeout-override", &o.idle_timeout_override)
-        .s("max-age", &o.max_age)
-        .s("max-reuse", &o.max_reuse)
-        .s("max-size", &o.max_size)
-        .s("source", &o.source)
-        .s("target", &o.target)
-        .v("pool", path_ref(&o.pool, "ltm pool"))
-        .s(
-            "collected-stats-internal-logging",
-            &o.collected_stats_internal_logging,
-        )
-        .s(
-            "collected-stats-external-logging",
-            &o.collected_stats_external_logging,
-        )
-        .v(
-            "publisher",
-            path_ref(&o.publisher, "sys log-config publisher"),
-        )
-        .s("maximum-bytes", &o.maximum_bytes)
-        .s("maximum-entries", &o.maximum_entries)
-        .s("maximum-non-json-bytes", &o.maximum_non_json_bytes)
-        .s("max-buffered-msg-bytes", &o.max_buffered_msg_bytes)
-        .s("max-field-name-size", &o.max_field_name_size)
-        .done()
-}
-
-fn project_monitor(o: &BigipMonitor, _root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("type", &o.monitor_type)
-        .s("description", &o.description)
-        .s("interval", &o.interval)
-        .s("timeout", &o.timeout)
-        .s("destination", &o.destination)
-        .s("send", &o.send)
-        .s("recv", &o.recv)
-        .s("recv-disable", &o.recv_disable)
-        .s("username", &o.username)
-        .s("password", &o.password)
-        .s("base", &o.base)
-        .s("filter", &o.filter)
-        .s("count", &o.count)
-        .s("database", &o.database)
-        .s("args", &o.args)
-        .s("run", &o.run)
-        .s("adaptive", &o.adaptive)
-        .s("adaptive-divergence-type", &o.adaptive_divergence_type)
-        .s("adaptive-divergence-value", &o.adaptive_divergence_value)
-        .s("adaptive-limit", &o.adaptive_limit)
-        .s("adaptive-sampling-timespan", &o.adaptive_sampling_timespan)
-        .s("transparent", &o.transparent)
-        .s("reverse", &o.reverse)
-        .s("manual-resume", &o.manual_resume)
-        .s("ignore-down-response", &o.ignore_down_response)
-        .s("ip-dscp", &o.ip_dscp)
-        .s("up-interval", &o.up_interval)
-        .s("time-until-up", &o.time_until_up)
-        .s("cipherlist", &o.cipherlist)
-        .v("cert", path_ref(&o.cert, "sys file ssl-cert"))
-        .v("key", path_ref(&o.key, "sys file ssl-key"))
-        .s("compatibility", &o.compatibility)
-        .s("community", &o.community)
-        .s("version", &o.version)
-        .s("agent-type", &o.agent_type)
-        .s("cpu-coefficient", &o.cpu_coefficient)
-        .s("cpu-threshold", &o.cpu_threshold)
-        .s("disk-coefficient", &o.disk_coefficient)
-        .s("disk-threshold", &o.disk_threshold)
-        .s("memory-coefficient", &o.memory_coefficient)
-        .s("memory-threshold", &o.memory_threshold)
-        .s("headers", &o.headers)
-        .s("request", &o.request)
-        .s("response", &o.response)
-        .s("mode", &o.mode)
-        .s("alias-address", &o.alias_address)
-        .s("alias-service-port", &o.alias_service_port)
-        .v("defaults-from", path_ref(&o.defaults_from, "ltm monitor"))
-        .done()
-}
-
-fn project_persistence(o: &BigipPersistence, _root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("type", &o.persistence_type)
-        .v(
-            "defaults-from",
-            path_ref(&o.defaults_from, "ltm persistence"),
-        )
-        .s("description", &o.description)
-        .s("timeout", &o.timeout)
-        .s("match-across-pools", &o.match_across_pools)
-        .s("match-across-services", &o.match_across_services)
-        .s("match-across-virtuals", &o.match_across_virtuals)
-        .s("mirror", &o.mirror)
-        .s("override-connection-limit", &o.override_connection_limit)
-        .s("always-send", &o.always_send)
-        .s("cookie-name", &o.cookie_name)
-        .s("cookie-encryption", &o.cookie_encryption)
-        .s(
-            "cookie-encryption-passphrase",
-            &o.cookie_encryption_passphrase,
-        )
-        .s("httponly", &o.httponly)
-        .s("secure", &o.secure)
-        .s("expiration", &o.expiration)
-        .s("method", &o.method)
-        .s("hash-length", &o.hash_length)
-        .s("hash-offset", &o.hash_offset)
-        .s("mcp-encryption-passphrase", &o.mcp_encryption_passphrase)
-        .done()
-}
-
-fn project_snatpool(o: &BigipSnatPool) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("members", list_str_values(&o.members))
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_policy(o: &BigipPolicy, root: &Rc<Root>) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("strategy", &o.strategy)
-        .v("controls", str_list(&o.controls))
-        .v("requires", str_list(&o.requires))
-        .v(
-            "rules",
-            Value::List(o.rules.iter().map(|r| policy_rule_ref(r, root)).collect()),
-        )
-        .s("description", &o.description)
-        .s("status", &o.status)
-        .s("last-modified", &o.last_modified)
-        .done()
-}
-
-fn policy_rule_ref(rule: &BigipPolicyRule, root: &Rc<Root>) -> Value {
-    let fields = Fields::new()
-        .s("name", &rule.name)
-        .i("ordinal", rule.ordinal)
-        .v(
-            "conditions",
-            Value::List(rule.conditions.iter().map(policy_condition_ref).collect()),
-        )
-        .v(
-            "actions",
-            Value::List(
-                rule.actions
-                    .iter()
-                    .map(|a| policy_action_ref(a, root))
-                    .collect(),
-            ),
-        )
-        .done();
-    Value::ObjectRef(Rc::new(ObjectRef {
-        kind: "ltm policy-rule".to_owned(),
-        full_path: rule.name.clone(),
-        fields,
-        field_slots: IndexMap::new(),
-        stanza_slot: None,
-        config_uri: root.uri.clone(),
-    }))
-}
-
-fn policy_condition_ref(cond: &BigipPolicyCondition) -> Value {
-    let fields = Fields::new()
-        .i("index", cond.index)
-        .s("operand", &cond.operand)
-        .s("selector", &cond.selector)
-        .s("operator", &cond.operator)
-        .v("values", str_list(&cond.values))
-        .s("name", &cond.name)
-        .b("negate", cond.negate)
-        .b("case-insensitive", cond.case_insensitive)
-        .s("event", &cond.event)
-        .done();
-    Value::ObjectRef(Rc::new(ObjectRef {
-        kind: "ltm policy-condition".to_owned(),
-        full_path: cond.index.to_string(),
-        fields,
-        field_slots: IndexMap::new(),
-        stanza_slot: None,
-        config_uri: String::new(),
-    }))
-}
-
-fn policy_action_ref(action: &BigipPolicyAction, root: &Rc<Root>) -> Value {
-    let fields = Fields::new()
-        .i("index", action.index)
-        .s("target", &action.target)
-        .s("verb", &action.verb)
-        .v("pool", path_ref(&action.pool, "ltm pool"))
-        .s("location", &action.location)
-        .s("name", &action.name)
-        .s("value", &action.value)
-        .s("path", &action.path)
-        .s("query", &action.query)
-        .s("host", &action.host)
-        .s("event", &action.event)
-        .done();
-    Value::ObjectRef(Rc::new(ObjectRef {
-        kind: "ltm policy-action".to_owned(),
-        full_path: action.index.to_string(),
-        fields,
-        field_slots: IndexMap::new(),
-        stanza_slot: None,
-        config_uri: root.uri.clone(),
-    }))
-}
-
-fn project_data_group(o: &BigipDataGroup) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("type", &o.value_type)
-        .v("kind", data_group_kind_str(o.kind))
-        .v("records", str_list(&o.records))
-        .s("description", &o.description)
-        .done()
-}
-
-/// A `Vec<String>` projected as a list of strings.
-fn str_list(values: &[String]) -> Value {
-    Value::List(values.iter().map(|s| Value::Str(s.clone())).collect())
-}
-
-fn project_snat_translation(o: &BigipLtmSnatTranslation) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("address", &o.address)
-        .s("description", &o.description)
-        .v(
-            "traffic-group",
-            path_ref(&o.traffic_group, "cm traffic-group"),
-        )
-        .s("inherited-traffic-group", &o.inherited_traffic_group)
-        .s("connection-limit", &o.connection_limit)
-        .s("ip-idle-timeout", &o.ip_idle_timeout)
-        .s("tcp-idle-timeout", &o.tcp_idle_timeout)
-        .s("udp-idle-timeout", &o.udp_idle_timeout)
-        .s("state", &o.state)
-        .done()
-}
-
-// Net (L2/L3 underlay) projections
-
-fn project_net_route(o: &BigipNetRoute) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("network", typed_str(o.network.as_ref()))
-        .b("is-default-route", o.is_default_route)
-        .v("gw", typed_str(o.gw.as_ref()))
-        .v("pool", path_ref(&o.pool, "ltm pool"))
-        // A route's `interface` carries a VLAN or tunnel path, not a physical
-        // interface name — the same target set as `ltm virtual`'s
-        // `transparent-nexthop`, which resolves against `net vlan` too.
-        .v("interface", path_ref(&o.interface, "net vlan"))
-        .b("blackhole", o.blackhole)
-        .s("mtu", &o.mtu)
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_net_vlan(o: &BigipNetVlan) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .i("tag", o.tag)
-        .v(
-            "interfaces",
-            path_ref_list_strs(&o.interfaces, "net interface"),
-        )
-        .s("description", &o.description)
-        .s("mtu", &o.mtu)
-        .s("cmp-hash", &o.cmp_hash)
-        .s("failsafe", &o.failsafe)
-        .s("failsafe-action", &o.failsafe_action)
-        .s("failsafe-timeout", &o.failsafe_timeout)
-        .s("fwd-mode", &o.fwd_mode)
-        .s("hardware-syncookie", &o.hardware_syncookie)
-        .s("learning", &o.learning)
-        .s("tag-mode", &o.tag_mode)
-        .s("virtual-wire", &o.virtual_wire)
-        .s("auto-lasthop", &o.auto_lasthop)
-        .s("source-check", &o.source_check)
-        .s("source-checking", &o.source_checking)
-        .s("syn-flood-rate-limit", &o.syn_flood_rate_limit)
-        .s("syncache-threshold", &o.syncache_threshold)
-        .s("service-policy", &o.service_policy)
-        .done()
-}
-
-fn project_net_self(o: &BigipNetSelf) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("address", typed_str(o.address.as_ref()))
-        .v("vlan", path_ref(&o.vlan, "net vlan"))
-        .v(
-            "traffic-group",
-            path_ref(&o.traffic_group, "cm traffic-group"),
-        )
-        .v("allow-service", str_list(&o.allow_service))
-        .s("description", &o.description)
-        .s("floating", &o.floating)
-        .s("unit", &o.unit)
-        .s("service-policy", &o.service_policy)
-        .s("fw-enforced-policy", &o.fw_enforced_policy)
-        .s("fw-staged-policy", &o.fw_staged_policy)
-        .s("inherited-traffic-group", &o.inherited_traffic_group)
-        .s("address-source", &o.address_source)
-        .done()
-}
-
-fn project_net_route_domain(o: &BigipNetRouteDomain) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .i("id", o.id)
-        .v("vlans", path_ref_list_strs(&o.vlans, "net vlan"))
-        .s("description", &o.description)
-        .v("parent", path_ref(&o.parent, "net route-domain"))
-        .s("strict", &o.strict)
-        .s("fw-enforced-policy", &o.fw_enforced_policy)
-        .s("fw-staged-policy", &o.fw_staged_policy)
-        .s("bwc-policy", &o.bwc_policy)
-        .s("connection-limit", &o.connection_limit)
-        .s("flow-eviction-policy", &o.flow_eviction_policy)
-        .v("routing-protocol", str_list(&o.routing_protocol))
-        .s("security-nat-policy", &o.security_nat_policy)
-        .s("service-policy", &o.service_policy)
-        .done()
-}
-
-fn project_net_port_list(o: &BigipNetPortList) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("ports", str_list(&o.ports))
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_net_interface(o: &BigipNetInterface) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("mac-address", &o.mac_address)
-        .b("enabled", o.enabled)
-        .b("disabled", o.disabled)
-        .s("description", &o.description)
-        .s("bundle", &o.bundle)
-        .s("bundle-speed", &o.bundle_speed)
-        .s("lldp-admin", &o.lldp_admin)
-        .s("mtu", &o.mtu)
-        .s("flow-control", &o.flow_control)
-        .s("media-active", &o.media_active)
-        .s("media-fixed", &o.media_fixed)
-        .s("media-max", &o.media_max)
-        .s("media-sfp", &o.media_sfp)
-        .s("port-fwd-mode", &o.port_fwd_mode)
-        .s("qinq-ethertype", &o.qinq_ethertype)
-        .s("stp", &o.stp)
-        .s("stp-edge-port", &o.stp_edge_port)
-        .s("stp-link-type", &o.stp_link_type)
-        .s("stp-auto-edge-port", &o.stp_auto_edge_port)
-        .s("stp-reset", &o.stp_reset)
-        .s("sflow-poll-interval", &o.sflow_poll_interval)
-        .s("sflow-poll-interval-global", &o.sflow_poll_interval_global)
-        .s("vendor", &o.vendor)
-        .s("vendor-oui", &o.vendor_oui)
-        .s("vendor-partnum", &o.vendor_partnum)
-        .s("vendor-revision", &o.vendor_revision)
-        .s("virtual-wire", &o.virtual_wire)
-        .s("transmitter-technology", &o.transmitter_technology)
-        .s("lacp-port-priority", &o.lacp_port_priority)
-        .done()
-}
-
-fn project_net_dns_resolver(o: &BigipNetDnsResolver) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v(
-            "route-domain",
-            path_ref(&o.route_domain, "net route-domain"),
-        )
-        .v("nameservers", str_list(&o.nameservers))
-        .v("forward-zones", str_list(&o.forward_zones))
-        .s("description", &o.description)
-        .s("cache-size", &o.cache_size)
-        .s("randomize-query-name-case", &o.randomize_query_name_case)
-        .s("use-ipv4", &o.use_ipv4)
-        .s("use-ipv6", &o.use_ipv6)
-        .s("use-tcp", &o.use_tcp)
-        .s("use-udp", &o.use_udp)
-        .s("answer-default-zones", &o.answer_default_zones)
-        .s("prefetch", &o.prefetch)
-        .s("nameserver-min-rtt", &o.nameserver_min_rtt)
-        .s("nameserver-ttl", &o.nameserver_ttl)
-        .s("outbound-msg-retry", &o.outbound_msg_retry)
-        .done()
-}
-
-fn project_net_tunnel(o: &BigipNetTunnel) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("profile", &o.profile)
-        .s("local-address", &o.local_address)
-        .s("remote-address", &o.remote_address)
-        .s("secondary-address", &o.secondary_address)
-        .v(
-            "traffic-group",
-            path_ref(&o.traffic_group, "cm traffic-group"),
-        )
-        .s("description", &o.description)
-        .s("mtu", &o.mtu)
-        .s("mode", &o.mode)
-        .s("idle-timeout", &o.idle_timeout)
-        .s("auto-lasthop", &o.auto_lasthop)
-        .s("transparent", &o.transparent)
-        .s("key", &o.key)
-        .s("use-pmtu", &o.use_pmtu)
-        .s("tos", &o.tos)
-        .done()
-}
-
-fn project_net_stp(o: &BigipNetStp) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v(
-            "interfaces",
-            path_ref_list_strs(&o.interfaces, "net interface"),
-        )
-        .v("vlans", path_ref_list_strs(&o.vlans, "net vlan"))
-        .s("description", &o.description)
-        .s("mode", &o.mode)
-        .s("priority", &o.priority)
-        .s("external-path-cost", &o.external_path_cost)
-        .s("internal-path-cost", &o.internal_path_cost)
-        .done()
-}
-
-// Sys projections
-
-fn project_sys_dns(o: &BigipSysDns) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("name-servers", str_list(&o.name_servers))
-        .v("search", str_list(&o.search))
-        .done()
-}
-
-fn project_sys_ntp(o: &BigipSysNtp) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("servers", str_list(&o.servers))
-        .s("timezone", &o.timezone)
-        .v(
-            "restrict",
-            Value::List(o.restrict.iter().map(ntp_restrict_value).collect()),
-        )
-        .done()
-}
-
-fn ntp_restrict_value(r: &BigipSysNtpRestrict) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &r.name)
-            .s("address", &r.address)
-            .s("mask", &r.mask)
-            .s("default-entry", &r.default_entry)
-            .v("flags", str_list(&r.flags))
-            .s("description", &r.description)
-            .done(),
-    )
-}
-
-fn project_sys_snmp(o: &BigipSysSnmp) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("agent-addresses", str_list(&o.agent_addresses))
-        .v("communities", str_list(&o.communities))
-        .s("sys-contact", &o.sys_contact)
-        .s("sys-location", &o.sys_location)
-        .s("sys-services", &o.sys_services)
-        .s("trap-community", &o.trap_community)
-        .v(
-            "users",
-            Value::List(o.users.iter().map(snmp_user_value).collect()),
-        )
-        .v(
-            "traps",
-            Value::List(o.traps.iter().map(snmp_trap_value).collect()),
-        )
-        .v(
-            "process-monitors",
-            Value::List(
-                o.process_monitors
-                    .iter()
-                    .map(snmp_process_monitor_value)
-                    .collect(),
-            ),
-        )
-        .v(
-            "disk-monitors",
-            Value::List(
-                o.disk_monitors
-                    .iter()
-                    .map(snmp_disk_monitor_value)
-                    .collect(),
-            ),
-        )
-        .done()
-}
-
-fn snmp_user_value(u: &BigipSysSnmpUser) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &u.name)
-            .s("username", &u.username)
-            .s("security-level", &u.security_level)
-            .s("auth-protocol", &u.auth_protocol)
-            .s("privacy-protocol", &u.privacy_protocol)
-            .s("oid-subset", &u.oid_subset)
-            .s("description", &u.description)
-            .done(),
-    )
-}
-
-fn snmp_trap_value(t: &BigipSysSnmpTrap) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &t.name)
-            .s("host", &t.host)
-            .s("port", &t.port)
-            .s("version", &t.version)
-            .s("community", &t.community)
-            .s("security-name", &t.security_name)
-            .s("security-level", &t.security_level)
-            .s("auth-protocol", &t.auth_protocol)
-            .s("privacy-protocol", &t.privacy_protocol)
-            .s("network", &t.network)
-            .s("description", &t.description)
-            .done(),
-    )
-}
-
-fn snmp_process_monitor_value(m: &BigipSysSnmpProcessMonitor) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &m.name)
-            .s("process", &m.process)
-            .s("max-processes", &m.max_processes)
-            .s("min-processes", &m.min_processes)
-            .s("description", &m.description)
-            .done(),
-    )
-}
-
-fn snmp_disk_monitor_value(m: &BigipSysSnmpDiskMonitor) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &m.name)
-            .s("partition", &m.partition)
-            .s("min-space", &m.min_space)
-            .s("description", &m.description)
-            .done(),
-    )
-}
-
-fn project_sys_global_settings(o: &BigipSysGlobalSettings) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("hostname", &o.hostname)
-        .s("gui-setup", &o.gui_setup)
-        .s("mgmt-dhcp", &o.mgmt_dhcp)
-        .done()
-}
-
-fn project_sys_provision(o: &BigipSysProvision) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("level", &o.level)
-        .s("cpu-ratio", &o.cpu_ratio)
-        .s("memory-ratio", &o.memory_ratio)
-        .s("disk-ratio", &o.disk_ratio)
-        .done()
-}
-
-fn project_sys_folder(o: &BigipSysFolder) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("device-group", path_ref(&o.device_group, "cm device-group"))
-        .v(
-            "traffic-group",
-            path_ref(&o.traffic_group, "cm traffic-group"),
-        )
-        .s("hidden", &o.hidden)
-        .s("description", &o.description)
-        .s("inherited-device-group", &o.inherited_device_group)
-        .s("inherited-traffic-group", &o.inherited_traffic_group)
-        .done()
-}
-
-/// `sys file ssl-cert` — the filestore cert record.
-///
-/// The x509 metadata fields (`subject` / `issuer` / `fingerprint` /
-/// `expiration-string` / `key-type` / …) keep their TMSH spelling because
-/// `x509_from_config` reads them by that name, and `cache-path` /
-/// `source-path` are what `ucs_cert` uses to find the PEM inside a UCS.
-fn project_sys_file_ssl_cert(o: &BigipSysFileSslCert) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("source-path", &o.source_path)
-        .s("cache-path", &o.cache_path)
-        .s("revision", &o.revision)
-        .s("description", &o.description)
-        .s("issuer", &o.issuer)
-        .s("subject", &o.subject)
-        .s("subject-alternative-name", &o.subject_alternative_name)
-        .s("expiration-string", &o.expiration_string)
-        .s("expiration-date", &o.expiration_date)
-        .s("fingerprint", &o.fingerprint)
-        .s("serial-number", &o.serial_number)
-        .s("version", &o.version)
-        .s("key-size", &o.key_size)
-        .s("key-type", &o.key_type)
-        .s("certificate-key-size", &o.certificate_key_size)
-        .s("is-bundle", &o.is_bundle)
-        .v("issuer-cert", path_ref(&o.issuer_cert, "sys file ssl-cert"))
-        .v("bundle-certificates", str_list(&o.bundle_certificates))
-        .v(
-            "cert-validation-options",
-            str_list(&o.cert_validation_options),
-        )
-        .v("cert-validators", str_list(&o.cert_validators))
-        .s("checksum", &o.checksum)
-        .s("mode", &o.mode)
-        .s("size", &o.size)
-        .s("create-time", &o.create_time)
-        .s("created-by", &o.created_by)
-        .s("last-update-time", &o.last_update_time)
-        .s("updated-by", &o.updated_by)
-        .done()
-}
-
-fn project_sys_file_ssl_key(o: &BigipSysFileSslKey) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("source-path", &o.source_path)
-        .s("cache-path", &o.cache_path)
-        .s("revision", &o.revision)
-        .s("passphrase", &o.passphrase)
-        .s("description", &o.description)
-        .s("key-size", &o.key_size)
-        .s("key-type", &o.key_type)
-        .s("security-type", &o.security_type)
-        .s("checksum", &o.checksum)
-        .s("mode", &o.mode)
-        .s("size", &o.size)
-        .s("create-time", &o.create_time)
-        .s("created-by", &o.created_by)
-        .s("last-update-time", &o.last_update_time)
-        .s("updated-by", &o.updated_by)
-        .done()
-}
-
-fn project_sys_management_route(o: &BigipSysManagementRoute) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("network", &o.network)
-        .s("gateway", &o.gateway)
-        .s("mtu", &o.mtu)
-        .s("description", &o.description)
-        .done()
-}
-
-// CM (device cluster) projections
-
-/// `cm cert` — the device-trust cert. Same x509 metadata spelling as
-/// `sys file ssl-cert`, so `x509_from_config` projects either one.
-fn project_cm_cert(o: &BigipCmCert) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("source-path", &o.source_path)
-        .s("cache-path", &o.cache_path)
-        .s("system-path", &o.system_path)
-        .s("revision", &o.revision)
-        .s("issuer", &o.issuer)
-        .s("subject", &o.subject)
-        .s("subject-alternative-name", &o.subject_alternative_name)
-        .s("expiration-string", &o.expiration_string)
-        .s("expiration-date", &o.expiration_date)
-        .s("fingerprint", &o.fingerprint)
-        .s("serial-number", &o.serial_number)
-        .s("version", &o.version)
-        .s("key-type", &o.key_type)
-        .s("certificate-key-size", &o.certificate_key_size)
-        .s("is-bundle", &o.is_bundle)
-        .s("email", &o.email)
-        .s("checksum", &o.checksum)
-        .s("mode", &o.mode)
-        .s("size", &o.size)
-        .s("create-time", &o.create_time)
-        .s("created-by", &o.created_by)
-        .s("last-update-time", &o.last_update_time)
-        .s("updated-by", &o.updated_by)
-        .done()
-}
-
-fn project_cm_key(o: &BigipCmKey) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("source-path", &o.source_path)
-        .s("cache-path", &o.cache_path)
-        .s("system-path", &o.system_path)
-        .s("revision", &o.revision)
-        .s("key-size", &o.key_size)
-        .s("key-type", &o.key_type)
-        .s("security-type", &o.security_type)
-        .s("checksum", &o.checksum)
-        .s("mode", &o.mode)
-        .s("size", &o.size)
-        .s("create-time", &o.create_time)
-        .s("created-by", &o.created_by)
-        .s("last-update-time", &o.last_update_time)
-        .s("updated-by", &o.updated_by)
-        .done()
-}
-
-fn project_cm_device(o: &BigipCmDevice) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("hostname", &o.hostname)
-        .s("management-ip", &o.management_ip)
-        .s("self-device", &o.self_device)
-        .s("base-mac", &o.base_mac)
-        .s("build", &o.build)
-        .s("edition", &o.edition)
-        .s("version", &o.version)
-        .s("product", &o.product)
-        .s("platform-id", &o.platform_id)
-        .s("chassis-id", &o.chassis_id)
-        .s("marketing-name", &o.marketing_name)
-        .s("time-zone", &o.time_zone)
-        .v("cert", path_ref(&o.cert, "cm cert"))
-        .v("key", path_ref(&o.key, "cm key"))
-        .s("description", &o.description)
-        .s("comment", &o.comment)
-        .s("contact", &o.contact)
-        .s("location", &o.location)
-        .s("mirror-ip", &o.mirror_ip)
-        .s("mirror-secondary-ip", &o.mirror_secondary_ip)
-        .s("multicast-interface", &o.multicast_interface)
-        .s("multicast-ip", &o.multicast_ip)
-        .s("multicast-port", &o.multicast_port)
-        .v("unicast-address", str_list(&o.unicast_address))
-        .done()
-}
-
-fn project_cm_device_group(o: &BigipCmDeviceGroup) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("type", &o.type_)
-        .v("devices", path_ref_list_strs(&o.devices, "cm device"))
-        .s("auto-sync", &o.auto_sync)
-        .s("network-failover", &o.network_failover)
-        .s("hidden", &o.hidden)
-        .s("description", &o.description)
-        .s("save-on-auto-sync", &o.save_on_auto_sync)
-        .s("full-load-on-sync", &o.full_load_on_sync)
-        .s("asm-sync", &o.asm_sync)
-        .s(
-            "incremental-config-sync-size-max",
-            &o.incremental_config_sync_size_max,
-        )
-        .done()
-}
-
-fn project_cm_traffic_group(o: &BigipCmTrafficGroup) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("unit-id", &o.unit_id)
-        .s("description", &o.description)
-        .v("default-device", path_ref(&o.default_device, "cm device"))
-        .s("ha-load-factor", &o.ha_load_factor)
-        .v("ha-order", path_ref_list_strs(&o.ha_order, "cm device"))
-        .v("ha-group", path_ref(&o.ha_group, "cm ha-group"))
-        .s("auto-failback-enabled", &o.auto_failback_enabled)
-        .s("auto-failback-time", &o.auto_failback_time)
-        .s("mac", &o.mac)
-        .done()
-}
-
-fn project_cm_ha_group(o: &BigipCmHaGroup) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .s("enabled-state", &o.enabled_state)
-        .s("active-bonus", &o.active_bonus)
-        .v("pools", path_ref_list_strs(&o.pools, "ltm pool"))
-        .v("trunks", str_list(&o.trunks))
-        .done()
-}
-
-fn project_cm_trust_domain(o: &BigipCmTrustDomain) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("ca-cert", path_ref(&o.ca_cert, "cm cert"))
-        .s("ca-cert-bundle", &o.ca_cert_bundle)
-        .v("ca-key", path_ref(&o.ca_key, "cm key"))
-        .v("ca-devices", path_ref_list_strs(&o.ca_devices, "cm device"))
-        .s("guid", &o.guid)
-        .s("status", &o.status)
-        .v("trust-group", path_ref(&o.trust_group, "cm device-group"))
-        .done()
-}
-
-// APM projections
-
-/// `apm policy access-policy` — the VPN / webtop policy graph's root.
-///
-/// `start-item` / `items[]` / `default-ending` are [`PathRef`]s into
-/// `apm policy policy-item`, so `.apm["access-policy"][].start-item.caption`
-/// walks the policy in one chain.
-fn project_apm_access_policy(o: &BigipApmPolicyAccessPolicy) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v(
-            "start-item",
-            path_ref(&o.start_item, "apm policy policy-item"),
-        )
-        .v(
-            "default-ending",
-            path_ref(&o.default_ending, "apm policy policy-item"),
-        )
-        .v(
-            "items",
-            path_ref_list_strs(&o.items, "apm policy policy-item"),
-        )
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_apm_policy_item(o: &BigipApmPolicyItem) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("caption", &o.caption)
-        .s("color", &o.color)
-        .s("type", &o.item_type)
-        .v("agents", path_ref_list_strs(&o.agents, "apm policy agent"))
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_apm_policy_agent(o: &BigipApmPolicyAgent) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("type", &o.agent_type)
-        // `customization-group` names an `apm policy customization-group`,
-        // which has no typed model to navigate into — keep the path as text.
-        .s("customization-group", &o.customization_group)
-        .s("auth", &o.auth)
-        .s("server", &o.server)
-        .s("max-logon-attempt", &o.max_logon_attempt)
-        .s("auth-max-logon-attempt", &o.auth_max_logon_attempt)
-        .s("fetch-nested-groups", &o.fetch_nested_groups)
-        .s("fetch-primary-groups", &o.fetch_primary_groups)
-        .s("password-source", &o.password_source)
-        .s("query", &o.query)
-        .s("query-attrname", &o.query_attrname)
-        .s("query-filter", &o.query_filter)
-        .s("show-extended-error", &o.show_extended_error)
-        .s("upn", &o.upn)
-        .s("username-source", &o.username_source)
-        .s(
-            "attribute-consuming-service",
-            &o.attribute_consuming_service,
-        )
-        .s(
-            "attr-consuming-service-session-var",
-            &o.attr_consuming_service_session_var,
-        )
-        .s("hints", &o.hints)
-        .done()
-}
-
-fn project_apm_customization_source(
-    o: &BigipApmPolicyCustomizationSource,
-) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_apm_oauth_db_instance(o: &BigipApmOauthDbInstance) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("db-name", &o.db_name)
-        .s("purge-frequency", &o.purge_frequency)
-        .s("purge-time", &o.purge_time)
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_apm_ssh_security_config(
-    o: &BigipApmEphemeralAuthSshSecurityConfig,
-) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("ciphers", str_list(&o.ciphers))
-        .v("hmacs", str_list(&o.hmacs))
-        .v("kex-methods", str_list(&o.kex_methods))
-        .v("compressions", str_list(&o.compressions))
-        .s("description", &o.description)
-        .done()
-}
-
-fn project_apm_default_report(o: &BigipApmReportDefaultReport) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("report-name", &o.report_name)
-        .s("user", &o.user)
-        .done()
-}
-
-// GTM projections
-
-fn project_gtm_datacenter(o: &BigipGtmDatacenter) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("contact", &o.contact)
-        .s("location", &o.location)
-        .s("description", &o.description)
-        .v("prober-pool", path_ref(&o.prober_pool, "gtm prober-pool"))
-        .s("prober-preference", &o.prober_preference)
-        .s("prober-fallback", &o.prober_fallback)
-        .s("state", &o.state)
-        .done()
-}
-
-fn project_gtm_server(o: &BigipGtmServer) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .v("datacenter", path_ref(&o.datacenter, "gtm datacenter"))
-        .v("monitor", monitor_value(&o.monitor))
-        .s("product", &o.product)
-        // The device's own (self) IP addresses.
-        .v("addresses", str_list(&o.addresses))
-        // The destinations of the server's virtual-servers — these are the
-        // downstream LTM virtual addresses this GTM balances across, and the
-        // signal the report uses to link a GTM tier to its LTM tiers.
-        .v("virtual-servers", str_list(&o.virtual_servers))
-        .s("description", &o.description)
-        .s("state", &o.state)
-        .v("prober-pool", path_ref(&o.prober_pool, "gtm prober-pool"))
-        .s("virtual-server-discovery", &o.virtual_server_discovery)
-        .done()
-}
-
-fn project_gtm_pool(o: &BigipGtmPool) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("record-type", &o.record_type)
-        .v("monitor", monitor_value(&o.monitor))
-        .s("load-balancing-mode", &o.load_balancing_mode)
-        .s("alternate-mode", &o.alternate_mode)
-        .s("fallback-mode", &o.fallback_mode)
-        .s("fallback-ip", &o.fallback_ip)
-        .s("ttl", &o.ttl)
-        .s("max-answers-returned", &o.max_answers_returned)
-        .s("verify-member-availability", &o.verify_member_availability)
-        .v("members", project_gtm_pool_members(&o.members))
-        .s("description", &o.description)
-        .s("state", &o.state)
-        .done()
-}
-
-fn project_gtm_pool_members(members: &[BigipGtmPoolMember]) -> Value {
-    Value::List(
-        members
-            .iter()
-            .map(|m| {
-                Value::Object(
-                    Fields::new()
-                        .s("name", &m.name)
-                        .s("service-port", &m.service_port)
-                        .s("order", &m.order)
-                        .s("member-order", &m.member_order)
-                        .s("ratio", &m.ratio)
-                        .v("monitor", monitor_value(&m.monitor))
-                        .s("static-target", &m.static_target)
-                        .s("state", &m.state)
-                        .s("description", &m.description)
-                        .done(),
-                )
-            })
-            .collect(),
-    )
-}
-
-fn project_gtm_wideip(o: &BigipGtmWideip) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("record-type", &o.record_type)
-        .v("pools", path_ref_list_strs(&o.pools, "gtm pool"))
-        .v("aliases", str_list(&o.aliases))
-        .s("pool-lb-mode", &o.pool_lb_mode)
-        .v(
-            "last-resort-pool",
-            path_ref(&o.last_resort_pool, "gtm pool"),
-        )
-        .s("persistence", &o.persistence)
-        .s("description", &o.description)
-        .s("state", &o.state)
-        .done()
-}
-
-fn project_gtm_listener(o: &BigipGtmListener) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("address", &o.address)
-        .s("port", &o.port)
-        .s("ip-protocol", &o.ip_protocol)
-        .s("mask", &o.mask)
-        .v("pool", path_ref(&o.pool, "gtm pool"))
-        .v("profiles", path_ref_list_strs(&o.profiles, "ltm profile"))
-        .v("rules", path_ref_list_strs(&o.rules, "gtm rule"))
-        .s("source-address-translation", &o.source_address_translation)
-        .v("vlans", str_list(&o.vlans))
-        .b("vlans-disabled", o.vlans_disabled)
-        .b("vlans-enabled", o.vlans_enabled)
-        .s("state", &o.state)
-        .s("description", &o.description)
-        .done()
-}
-
-// Security (AFM firewall + NAT) projections
-
-/// Project a firewall endpoint (source / destination 5-tuple side).
-fn fw_endpoint(e: &FirewallEndpoint) -> Value {
-    Value::Object(
-        Fields::new()
-            .v("addresses", str_list(&e.addresses))
-            .v(
-                "address-lists",
-                path_ref_list_strs(&e.address_lists, "security firewall address-list"),
-            )
-            .v("ports", str_list(&e.ports))
-            .v(
-                "port-lists",
-                path_ref_list_strs(&e.port_lists, "security firewall port-list"),
-            )
-            .done(),
-    )
-}
-
-/// Project one firewall / NAT rule to a structured object.
-fn fw_rule(r: &FirewallRule) -> Value {
-    Value::Object(
-        Fields::new()
-            .s("name", &r.name)
-            .s("action", &r.action)
-            .s("ip-protocol", &r.ip_protocol)
-            .b("log", r.log)
-            .v("source", fw_endpoint(&r.source))
-            .v("destination", fw_endpoint(&r.destination))
-            .s("rule-list", &r.rule_list)
-            .done(),
-    )
-}
-
-fn fw_rule_list_value(rules: &[FirewallRule]) -> Value {
-    Value::List(rules.iter().map(fw_rule).collect())
-}
-
-fn project_fw_policy(o: &BigipSecurityFirewallPolicy) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .v("rules", str_list(&o.rules))
-        .v(
-            "rule-lists",
-            path_ref_list_strs(&o.rule_lists, "security firewall rule-list"),
-        )
-        .done()
-}
-
-fn project_fw_rule_list(o: &BigipSecurityFirewallRuleList) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .v("rules", fw_rule_list_value(&o.rule_objects))
-        .done()
-}
-
-fn project_fw_address_list(o: &BigipSecurityFirewallAddressList) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .v("addresses", str_list(&o.addresses))
-        .v(
-            "address-lists",
-            path_ref_list_strs(&o.address_lists, "security firewall address-list"),
-        )
-        .v("fqdns", str_list(&o.fqdns))
-        .done()
-}
-
-fn project_fw_port_list(o: &BigipSecurityFirewallPortList) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .v("ports", str_list(&o.ports))
-        .done()
-}
-
-fn project_nat_policy(o: &BigipSecurityNatPolicy) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .v("rules", str_list(&o.rules))
-        .v(
-            "rule-lists",
-            path_ref_list_strs(&o.rule_lists, "security nat rule-list"),
-        )
-        .done()
-}
-
-fn project_nat_source_translation(
-    o: &BigipSecurityNatSourceTranslation,
-) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .s("type", &o.type_)
-        .v("addresses", str_list(&o.addresses))
-        .v("ports", str_list(&o.ports))
-        .done()
-}
-
-fn project_nat_destination_translation(
-    o: &BigipSecurityNatDestinationTranslation,
-) -> IndexMap<String, Value> {
-    Fields::new()
-        .s("name", &o.name)
-        .s("full-path", &o.full_path)
-        .s("description", &o.description)
-        .s("type", &o.type_)
-        .v("addresses", str_list(&o.addresses))
-        .v("ports", str_list(&o.ports))
-        .done()
-}
-
 // PathRef resolution
 
 /// Resolve the `ObjectRef` a `PathRef` points to. Forces the relevant kind's
@@ -2499,7 +2440,7 @@ pub fn resolve_pathref(reference: &PathRef, root: &Rc<Root>) -> Option<Rc<Object
     if reference.full_path.starts_with('/') {
         return None;
     }
-    let partition = match root.config.default_partition.as_str() {
+    let partition = match root.partition.as_str() {
         "" => "Common",
         partition => partition.trim_matches('/'),
     };
@@ -2527,7 +2468,7 @@ fn resolve_recorded(reference: &PathRef, root: &Rc<Root>) -> Option<Rc<ObjectRef
 
     if !reference.expected_kind.is_empty() {
         // Targeted scope: build only the matching kind's container.
-        let label = kind_to_label(&reference.expected_kind)?;
+        let label = projection(&reference.expected_kind)?.label;
         let module = reference.expected_kind.split(' ').next().unwrap_or("");
         let module_container = container.lookup(module).ok()?;
         if let Value::Container(mc) = module_container
@@ -2563,125 +2504,79 @@ fn resolve_recorded(reference: &PathRef, root: &Rc<Root>) -> Option<Rc<ObjectRef
 
 #[cfg(test)]
 mod tests {
-    use super::{KINDS, placed_kind};
-    use bigip_conf::parser::parse_bigip_conf;
     use std::collections::BTreeSet;
+
+    use bigip_conf_tree::objects::read_objects;
+
+    use super::{documented_kind_labels, kinds, projected};
+    use crate::objects::Objects;
 
     /// The committed configs the coverage gate reads. Between them they carry
     /// every module the parser types, so a kind the model gains without a
     /// projection shows up here.
-    const FIXTURES: &[(&str, &str)] = &[
-        (
-            "bigip.conf",
-            include_str!("../../../fixtures/bigip/bigip.conf"),
-        ),
-        (
-            "bigip_base.conf",
-            include_str!("../../../fixtures/bigip/bigip_base.conf"),
-        ),
-        (
-            "ltm.conf",
-            include_str!("../../../fixtures/for_f5_query/ltm.conf"),
-        ),
-        (
-            "gtm.conf",
-            include_str!("../../../fixtures/for_f5_query/gtm.conf"),
-        ),
-        (
-            "apm.conf",
-            include_str!("../../../fixtures/for_f5_query/apm.conf"),
-        ),
-        (
-            "lab_localhost.conf",
-            include_str!("../../../fixtures/for_f5_query/sysadmin/lab_localhost.conf"),
-        ),
-        (
-            "lab_platform.conf",
-            include_str!("../../../fixtures/for_f5_query/sysadmin/lab_platform.conf"),
-        ),
-        (
-            "tier1-ltm-ha.conf",
-            include_str!("../../../fixtures/for_f5_query/multitier/tier1-ltm-ha.conf"),
-        ),
-        (
-            "tier3-reaggregator.conf",
-            include_str!("../../../fixtures/for_f5_query/multitier/tier3-reaggregator.conf"),
-        ),
-        (
-            "device-01.bigip.conf",
-            include_str!("../../../crates/f5q-query/tests/fixtures/report-device-01.conf"),
-        ),
-        (
-            "tier2-c05-ltm-ha.conf",
-            include_str!("../../../fixtures/for_f5_query/multitier/tier2-c05-ltm-ha.conf"),
-        ),
-        (
-            "graph_pilot.conf",
-            include_str!(
-                "../../../../bigip-conf-rs/crates/bigip-conf/tests/fixtures/graph_pilot.conf"
-            ),
-        ),
+    const FIXTURES: &[&str] = &[
+        include_str!("../../../fixtures/bigip/bigip.conf"),
+        include_str!("../../../fixtures/bigip/bigip_base.conf"),
+        include_str!("../../../fixtures/for_f5_query/ltm.conf"),
+        include_str!("../../../fixtures/for_f5_query/gtm.conf"),
+        include_str!("../../../fixtures/for_f5_query/apm.conf"),
+        include_str!("../../../fixtures/for_f5_query/sysadmin/lab_localhost.conf"),
+        include_str!("../../../fixtures/for_f5_query/sysadmin/lab_platform.conf"),
+        include_str!("../../../fixtures/for_f5_query/multitier/tier1-ltm-ha.conf"),
+        include_str!("../../../fixtures/for_f5_query/multitier/tier3-reaggregator.conf"),
+        include_str!("../../../crates/f5q-query/tests/fixtures/report-device-01.conf"),
+        include_str!("../../../fixtures/for_f5_query/multitier/tier2-c05-ltm-ha.conf"),
+        include_str!("../../../../bigip-conf-rs/crates/bigip-conf/tests/fixtures/graph_pilot.conf"),
     ];
 
-    /// `BigipConfig` tables the parser fills with a typed struct that the DSL
-    /// deliberately does not project, as the committed fixtures exercise them.
-    /// Each entry is a kind an operator cannot navigate to, so adding one is a
-    /// decision; the gate below fails when a fixture grows a typed kind that is
-    /// neither projected nor listed here.
-    ///
-    /// Most are singletons or long-tail settings with little query value.
-    /// `apm_policy_customization_group` is the notable exception — APM policy
-    /// agents name one in their `customization-group`, which the projection
-    /// keeps as a path string precisely because this kind is not navigable.
-    const UNPROJECTED_TABLES: &[&str] = &[
-        "analytics_global_settings",
-        "apm_aaa_localdb",
-        "apm_epsec_epsec_package",
-        "apm_policy_customization_group",
-        "apm_profile_access",
-        "apm_profile_connectivity",
-        "apm_resource_leasepool",
-        "apm_resource_network_access",
-        "apm_resource_webtop",
-        "asm_policies",
-        "auth_apm_auths",
-        "auth_partitions",
-        "auth_password_policy",
-        "auth_radius",
-        "auth_radius_servers",
-        "auth_remote_user",
-        "auth_source",
-        "auth_users",
-        "ilx_global_settings",
-        "ltm_auth_radius_servers",
-        "ltm_classification_auto_update_settings",
-        "ltm_default_node_monitor",
-        "net_ipsec_ike_daemon",
-        "net_self_allow",
-        "pem_gs_analytics",
-        "pem_gs_gx",
-        "pem_gs_policy",
-        "security_bot_defense_profiles",
-        "security_dos_ipv6_ext_hdr",
-        "security_dos_profiles",
-        "security_dos_udp_portlists",
-        "security_firewall_config_change_log",
-        "security_pi_compliance_maps",
-        "security_pi_compliance_objects",
-        "security_scrubber_profiles",
-        "sys_compatibility_level",
-        "sys_diags_ihealth",
-        "sys_ecm_cloud_provider",
-        "sys_management_ovsdb",
-        "sys_software_update",
-        "wom_endpoint_discovery",
+    /// Kinds of the catalogue that a committed configuration has and that a
+    /// query cannot name. Adding one is a decision.
+    const UNPROJECTED: &[&str] = &[
+        "analytics global-settings",
+        "apm aaa localdb",
+        "apm epsec epsec-package",
+        "apm policy customization-group",
+        "apm profile access",
+        "apm profile connectivity",
+        "apm resource leasepool",
+        "apm resource network-access",
+        "apm resource webtop",
+        "asm policy",
+        "asm predefined-policy",
+        "auth apm-auth",
+        "auth partition",
+        "auth password-policy",
+        "auth radius",
+        "auth radius-server",
+        "auth remote-user",
+        "auth source",
+        "auth user",
+        "ilx global-settings",
+        "ltm auth radius-server",
+        "ltm classification auto-update settings",
+        "ltm default-node-monitor",
+        "net ipsec ike-daemon",
+        "net self-allow",
+        "pem global-settings analytics",
+        "pem global-settings gx",
+        "pem global-settings policy",
+        "security bot-defense profile",
+        "security dos ipv6-ext-hdr",
+        "security dos profile",
+        "security dos udp-portlist",
+        "security firewall config-change-log",
+        "security protocol-inspection compliance-map",
+        "security protocol-inspection compliance-objects",
+        "security scrubber profile",
+        "sys diags ihealth",
+        "sys ecm cloud-provider",
+        "sys management-ovsdb",
+        "sys software update",
+        "wom endpoint-discovery",
     ];
 
-    /// Kinds in `KINDS` that no committed fixture carries, so the gate below
-    /// cannot confirm their `placed_kind` arm exists. Each is a hole in fixture
-    /// coverage rather than a decision; shrinking this list is how the gate
-    /// gets stronger.
-    const FIXTURE_UNCOVERED_KINDS: &[&str] = &[
+    /// Projected kinds that no committed configuration has.
+    const UNCOVERED: &[&str] = &[
         "apm ephemeral-auth ssh-security-config",
         "apm oauth db-instance",
         "gtm listener",
@@ -2690,69 +2585,29 @@ mod tests {
         "security nat source-translation",
     ];
 
-    /// Every kind the projection claims to cover must be reachable: a kind in
-    /// `KINDS` that `placed_kind` never returns is dead weight, and a kind
-    /// `placed_kind` returns that is missing from `KINDS` is an object the
-    /// parser types but no container exposes — the failure mode that kept
-    /// `cm ha-group` out of the DSL while the model parsed it.
     #[test]
-    fn every_parsed_kind_is_projected_or_listed() {
-        let mut projected: BTreeSet<&str> = BTreeSet::new();
-        let mut unprojected: BTreeSet<&str> = BTreeSet::new();
-        for (name, source) in FIXTURES {
-            let config = parse_bigip_conf(source, "Common");
-            for placed in &config.objects {
-                match placed_kind(placed) {
-                    Some(kind) => {
-                        assert!(
-                            KINDS.iter().any(|(k, _)| *k == kind),
-                            "{name}: parser produced {kind:?}, which no module container exposes"
-                        );
-                        projected.insert(kind);
-                    }
-                    None => {
-                        unprojected.insert(placed.table_name);
-                    }
+    fn every_kind_of_the_fixtures_is_projected_or_listed() {
+        let schema = bigip_adaptor::schema();
+        let mut covered: BTreeSet<&str> = BTreeSet::new();
+        let mut unprojected: BTreeSet<String> = BTreeSet::new();
+        for source in FIXTURES {
+            covered.extend(
+                Objects::from_text(source, "Common")
+                    .found
+                    .iter()
+                    .map(|found| found.kind),
+            );
+            for input in read_objects(source, "/Common", schema).inputs {
+                if projected(input.kind.as_str()).is_none() && schema.get(&input.kind).is_some() {
+                    unprojected.insert(input.kind.to_string());
                 }
             }
         }
-        let listed: BTreeSet<&str> = UNPROJECTED_TABLES.iter().copied().collect();
-        let unlisted: Vec<&&str> = unprojected.difference(&listed).collect();
-        assert!(
-            unlisted.is_empty(),
-            "the parser types these kinds but the DSL projects none of them; \
-             add each to KINDS with a label, or record it in UNPROJECTED_TABLES: {unlisted:?}"
-        );
-        let stale: Vec<&&str> = listed.difference(&unprojected).collect();
-        assert!(
-            stale.is_empty(),
-            "UNPROJECTED_TABLES lists tables no fixture produces any more: {stale:?}"
-        );
-        // The reverse direction: a row added to `KINDS` whose `placed_kind`
-        // arm is missing exposes a module container that can never select an
-        // object. Nothing else catches that, so require every row to be either
-        // reached from a fixture or recorded as one the fixtures do not carry.
-        let uncovered: BTreeSet<&str> = FIXTURE_UNCOVERED_KINDS.iter().copied().collect();
-        let unreachable: Vec<&str> = KINDS
-            .iter()
-            .map(|(kind, _)| *kind)
-            .filter(|kind| !projected.contains(kind) && !uncovered.contains(kind))
-            .collect();
-        assert!(
-            unreachable.is_empty(),
-            "these kinds are in KINDS but no fixture ever projected one, so the \
-             module container exposes a label that can never select an object; \
-             add the `placed_kind` arm, or add fixture coverage, or record it in \
-             FIXTURE_UNCOVERED_KINDS: {unreachable:?}"
-        );
-        let now_covered: Vec<&&str> = FIXTURE_UNCOVERED_KINDS
-            .iter()
-            .filter(|kind| projected.contains(**kind))
-            .collect();
-        assert!(
-            now_covered.is_empty(),
-            "FIXTURE_UNCOVERED_KINDS lists kinds the fixtures now do project; \
-             drop them: {now_covered:?}"
+        assert_eq!(Vec::from_iter(unprojected), UNPROJECTED);
+        let uncovered: Vec<&str> = kinds().filter(|kind| !covered.contains(kind)).collect();
+        assert_eq!(
+            BTreeSet::from_iter(uncovered),
+            UNCOVERED.iter().copied().collect()
         );
     }
 
@@ -2761,14 +2616,14 @@ mod tests {
     #[test]
     fn kinds_and_labels_are_unambiguous() {
         let mut kinds = BTreeSet::new();
-        for (kind, _) in KINDS {
-            assert!(kinds.insert(*kind), "duplicate kind {kind:?} in KINDS");
+        for (kind, _) in documented_kind_labels() {
+            assert!(kinds.insert(kind), "duplicate kind {kind:?}");
         }
         let mut module_labels = BTreeSet::new();
-        for (kind, label) in KINDS {
+        for (kind, label) in documented_kind_labels() {
             let module = kind.split(' ').next().unwrap_or_default();
             assert!(
-                module_labels.insert((module, *label)),
+                module_labels.insert((module, label)),
                 "duplicate label {label:?} in module {module:?}"
             );
         }

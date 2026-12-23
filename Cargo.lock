@@ -1453,6 +1453,9 @@ name = "f5q-query"
 version = "2.2.8"
 dependencies = [
  "base64",
+ "bigip-adaptor",
+ "bigip-archive",
+ "bigip-call",
  "bigip-conf",
  "bigip-conf-tree",
  "bigip-object",

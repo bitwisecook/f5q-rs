@@ -42,9 +42,11 @@ use std::path::{Path, PathBuf};
 
 use bigip_archive::read_ucs_member;
 use bigip_conf::input::{read_path, resolve_passphrase};
+use f5q_query::objects::Supplied;
 use f5q_query::value::Value;
 use f5q_query::{QueryError, QueryOptions, QueryResult, output, run_query};
 
+use super::input::read_input;
 use super::live::{self, Live};
 use crate::cli::FormatArgs;
 
@@ -757,6 +759,7 @@ pub fn run_query_verb(
     // source order. Reject duplicate URIs.
     let opts = crate::cli::PassphraseArgs::default().to_options();
     let mut sources: Vec<(String, String)> = Vec::with_capacity(path_strs.len());
+    let mut supplied = std::collections::HashMap::new();
     let mut devices: BTreeMap<String, Live> = BTreeMap::new();
     let mut path_for_uri: Vec<(String, String)> = Vec::new();
     for path_str in &path_strs {
@@ -789,13 +792,14 @@ pub fn run_query_verb(
             sources.push((path_str.clone(), String::new()));
             continue;
         }
-        let (uri, src) = match read_path(path_str, flags.in_place, &opts) {
-            Ok(pair) => pair,
+        let input = match read_input(path_str, flags.in_place, &opts) {
+            Ok(input) => input,
             Err(e) => {
                 eprintln!("error: {e}");
                 return Ok(2);
             }
         };
+        let uri = input.uri;
         if let Some((_, prev)) = path_for_uri.iter().find(|(u, _)| *u == uri) {
             let label = if path_str == "-" {
                 "stdin"
@@ -810,7 +814,10 @@ pub fn run_query_verb(
             return Ok(2);
         }
         path_for_uri.push((uri.clone(), path_str.clone()));
-        sources.push((uri, src));
+        if let Some(archive) = input.archive {
+            supplied.insert(uri.clone(), Supplied::Archive(archive));
+        }
+        sources.push((uri, input.source));
     }
 
     // Translate `--name N=PATH` (path-string) to URI keys for the runner.
@@ -872,7 +879,7 @@ pub fn run_query_verb(
     // `sources` yet are skipped by the per-file loop's source check.
     let n_sources = sources.len() + side_inputs.len();
 
-    let query_opts = QueryOptions {
+    let mut query_opts = QueryOptions {
         names: resolved_names,
         partitions: resolved_partitions,
         side_inputs,
@@ -886,10 +893,11 @@ pub fn run_query_verb(
         // inject a reader over the same passphrase resolution.
         files_reader: Some(make_files_reader()),
         merge: flags.merge,
+        supplied,
         touched: (!devices.is_empty()).then(Default::default),
     };
 
-    let result = match query_devices(expression, &mut sources, &query_opts, &mut devices) {
+    let result = match query_devices(expression, &sources, &mut query_opts, &mut devices) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
@@ -915,8 +923,8 @@ const READ_ONLY: &str = "a query cannot change a device, and rest:// or tmsh:// 
 /// last run counts.
 fn query_devices(
     expression: &str,
-    sources: &mut [(String, String)],
-    options: &QueryOptions,
+    sources: &[(String, String)],
+    options: &mut QueryOptions,
     devices: &mut BTreeMap<String, Live>,
 ) -> Result<QueryResult, String> {
     let every = f5q_query::projection::kinds().count();
@@ -936,10 +944,9 @@ fn query_devices(
         if !more {
             return result.map_err(|error| error.to_string());
         }
-        for (uri, text) in sources.iter_mut() {
-            if let Some(device) = devices.get(uri) {
-                *text = device.text();
-            }
+        for (uri, device) in devices.iter() {
+            let views = Supplied::Device(device.views());
+            options.supplied.insert(uri.clone(), views);
         }
     }
 }
