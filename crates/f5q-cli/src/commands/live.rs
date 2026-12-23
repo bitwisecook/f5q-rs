@@ -177,7 +177,7 @@ impl Live {
                 }
                 Err(error) => {
                     let problem = error.problem();
-                    let text = || format!("{}: {one}: {}", self.name, rest::describe(problem));
+                    let text = || format!("{}: {one}: {problem}", self.name);
                     if stops(problem) {
                         return Err(text());
                     }
@@ -255,7 +255,7 @@ fn open_device(
             )
         }
     };
-    let describe = |error: &Error| rest::describe(error.problem());
+    let describe = |error: &Error| error.problem().to_string();
     Adaptor::open(
         [(credentials.host.as_str(), drivers)],
         Providers::in_memory(),

@@ -94,7 +94,7 @@ pub fn pull_object(
     );
     let object = rest::driver(credentials, insecure, timeout)?
         .get(&Call::new(), &path)
-        .map_err(|problem| rest::describe(&problem))?;
+        .map_err(|problem| problem.to_string())?;
     if object.get("fullPath").and_then(Value::as_str) != Some(full_path) {
         return Err(format!("the reply for {full_path} is not that object"));
     }
@@ -116,7 +116,7 @@ pub fn pull_text(
     let view = Adaptor::open([(host, drivers)], Providers::in_memory())
         .and_then(|adaptor| adaptor.device(host))
         .and_then(|device| device.load(&Call::new(), Read::key(key.clone())))
-        .map_err(|error| rest::describe(error.problem()))?;
+        .map_err(|error| error.problem().to_string())?;
     if view.get(&key).is_none() {
         return Err(format!("{key} was not found"));
     }

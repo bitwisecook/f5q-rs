@@ -151,7 +151,7 @@ fn rest_answers(creds: &Credentials, args: &FetchArgs) -> Result<bool, String> {
         {
             Ok(false)
         }
-        Err(problem) => Err(rest::describe(&problem)),
+        Err(problem) => Err(problem.to_string()),
     }
 }
 

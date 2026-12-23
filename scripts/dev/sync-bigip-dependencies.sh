@@ -50,5 +50,6 @@ fetch_pinned_dependency() (
 )
 
 fetch_pinned_dependency bigip-conf-rs
-bash "$root/../bigip-conf-rs/scripts/dev/sync-bigip-conf-tree-rs.sh"
 fetch_pinned_dependency bigip-control-rs
+# The SDK needs the newest shared libraries, and bigip-conf-rs builds with them.
+bash "$root/../bigip-control-rs/tools/sync-bigip-conf-tree-rs.sh"

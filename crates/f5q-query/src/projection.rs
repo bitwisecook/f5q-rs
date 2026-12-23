@@ -1426,7 +1426,13 @@ fn module(_: &Facts<'_>) -> Cell {
 /// The profiles of a virtual server, each with its side of the connection.
 fn attached_profiles(facts: &Facts<'_>) -> Cell {
     each(facts, "profiles", |entry| {
-        string(ProfileAttachment::from_raw(&entry.name, entry.source()).to_string())
+        let side = text(entry, "context").0;
+        let settings = if side.is_empty() {
+            side
+        } else {
+            format!("context {side}")
+        };
+        string(ProfileAttachment::from_raw(&entry.name, &settings).to_string())
     })
 }
 

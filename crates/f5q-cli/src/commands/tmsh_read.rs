@@ -82,7 +82,7 @@ pub(crate) fn run(
     };
     let observation = projected
         .map(Observation::from)
-        .map_err(|problem| anyhow::anyhow!(rest::describe(&problem)))?;
+        .map_err(|problem| anyhow::anyhow!("{problem}"))?;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &observation)?;
     writeln!(stdout)?;

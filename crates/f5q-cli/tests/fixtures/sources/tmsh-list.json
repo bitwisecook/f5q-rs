@@ -11,8 +11,8 @@
         "/Common/__tcl_lsp_probe_fu21_s4f_rule"
       ],
       "profiles": [
-        "http { }",
-        "tcp { }"
+        "/Common/http { }",
+        "/Common/tcp { }"
       ],
       "persist": [],
       "policies": [],

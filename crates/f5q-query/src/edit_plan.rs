@@ -22,6 +22,8 @@ use std::collections::HashMap;
 
 use regex::Regex;
 
+use bigip_conf_tree::objects::{is_quotable, keeps_backslashes, quote_field};
+
 use crate::errors::QueryError;
 use crate::rewrite::{RenameReport, rename_object};
 use crate::value::{FieldSlot, MAX_VALUE_WALK_DEPTH, Value};
@@ -448,7 +450,12 @@ fn splice_edits(source: &str, ops: &[&EditOp], uri: &str) -> Result<String, Quer
     let mut placed: Vec<(usize, usize, String, &EditOp)> = Vec::new();
     for op in ops {
         if let Some(slot) = &op.field_slot {
-            let new_text = format_value(&op.new_value, &slot.raw_text, &op.field_name, 0)?;
+            let new_text = match &op.new_value {
+                Value::Str(text) if keeps_backslashes(&member_kind(op), &op.field_name) => {
+                    monitor_text(text, op)?
+                }
+                value => format_value(value, &slot.raw_text, &op.field_name, 0)?,
+            };
             placed.push((slot.start, slot.end, new_text, op));
             continue;
         }
@@ -543,8 +550,38 @@ fn format_value(
     }
 }
 
+/// A kind in the family of the object, such as `ltm monitor *`: an edit has
+/// `ltm monitor` for each type.
+fn member_kind(op: &EditOp) -> String {
+    format!("{} *", op.object_kind)
+}
+
+/// The text that a monitor sends or expects. BIG-IP keeps its backslashes.
+fn monitor_text(text: &str, op: &EditOp) -> Result<String, QueryError> {
+    refuse_forbidden(text, &op.field_name)?;
+    if !is_quotable(text) {
+        return Err(QueryError::edit(format!(
+            "value for field {} needs a backslash before each double quote, and an even number of backslashes at its end",
+            crate::eval::pyr_pub(&op.field_name)
+        )));
+    }
+    Ok(quote_field(&member_kind(op), &op.field_name, text).into_owned())
+}
+
 /// Encode *value* as an SCF scalar token.
 fn encode_tmsh_scalar(value: &str, field_name: &str) -> Result<String, QueryError> {
+    refuse_forbidden(value, field_name)?;
+    if value.is_empty() {
+        return Ok("\"\"".to_owned());
+    }
+    if requires_quoting(value) {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        return Ok(format!("\"{escaped}\""));
+    }
+    Ok(value.to_owned())
+}
+
+fn refuse_forbidden(value: &str, field_name: &str) -> Result<(), QueryError> {
     if let Some(bad) = forbidden_char(value) {
         let ctx = if field_name.is_empty() {
             String::new()
@@ -558,14 +595,7 @@ fn encode_tmsh_scalar(value: &str, field_name: &str) -> Result<String, QueryErro
             crate::eval::pyr_pub(&bad.to_string())
         )));
     }
-    if value.is_empty() {
-        return Ok("\"\"".to_owned());
-    }
-    if requires_quoting(value) {
-        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-        return Ok(format!("\"{escaped}\""));
-    }
-    Ok(value.to_owned())
+    Ok(())
 }
 
 /// Characters with no safe textual representation in an SCF scalar.

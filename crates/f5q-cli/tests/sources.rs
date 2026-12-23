@@ -416,6 +416,32 @@ fn an_edit_keeps_the_rest_of_the_text() {
     assert_eq!(std::fs::read(&ucs).unwrap(), archive);
 }
 
+/// BIG-IP keeps the backslashes in the text of a monitor.
+#[test]
+fn an_edit_of_a_monitor_keeps_its_backslashes() {
+    let scratch = Scratch::new();
+    let conf = r#"ltm monitor http /Common/m {
+    description "a\\d b"
+    recv "a\d+ x?"
+    send "GET /x\r\nHost: \"h\"\r\n\r\n"
+}
+"#;
+    let input = scratch.write("bigip.conf", conf.as_bytes());
+    let edit = |query: &str| f5(&["query", "--write", query, &input], b"", &scratch.0);
+    let monitor = ".ltm.monitor[\"/Common/m\"]";
+    // Status 1 says that nothing changed.
+    for field in ["send", "recv", "description"] {
+        let same = edit(&format!("{monitor}.{field} = {monitor}.{field}"));
+        assert_eq!((same.code, same.stdout.as_str()), (1, ""), "{field}");
+    }
+    let run = edit(&format!(r#"{monitor}.send = "GET /y\\r\\n""#));
+    let old = r#"send "GET /x\r\nHost: \"h\"\r\n\r\n""#;
+    assert_eq!(run.stdout, conf.replace(old, r#"send "GET /y\r\n""#));
+    let run = edit(&format!(r#"{monitor}.recv = "say \"hi\"""#));
+    assert_eq!(run.code, 2, "{}", run.stdout);
+    assert!(run.stderr.contains("needs a backslash"), "{}", run.stderr);
+}
+
 // iControl REST
 
 fn rest(endpoint: &https::Endpoint, args: &[&str]) -> Run {
@@ -783,7 +809,8 @@ fn rest_names_the_kinds_that_the_device_does_not_offer() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stderr.contains("ltm profile ilx, "), "{}", run.stderr);
     assert!(run.stderr.contains("ltm profile mssql, "), "{}", run.stderr);
-    for kind in ["ramcache", "wa-cache"] {
+    // A login token would stay on the device for 20 minutes.
+    for kind in ["ramcache", "wa-cache", "authn/login"] {
         assert!(!requests.iter().any(|sent| sent.contains(kind)), "{kind}");
     }
     // Another text with the same status proves nothing.

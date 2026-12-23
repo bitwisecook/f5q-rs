@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use bigip_conf_tree::objects::quote;
+use bigip_conf_tree::objects::{keeps_backslashes, quote, quote_field};
 use bigip_object::{Field, FieldState, Form, Object, Schema, Value, View};
 use f5q_query::facts::{kebab, rooted, tmsh_text};
 use f5q_query::projection::fields_of;
@@ -58,7 +58,10 @@ impl Stanzas {
         };
         let pad = "    ".repeat(depth);
         let known = schema.get(object.kind());
-        for (name, state) in &observation.fields {
+        // The adaptor reads `source-address-translation` as `snat` too.
+        let read_twice = |name: &str| name == "snat" && object.kind().as_str() == "ltm virtual";
+        let fields = observation.fields.iter();
+        for (name, state) in fields.filter(|(name, _)| !read_twice(name)) {
             let field = known.and_then(|kind| kind.get(name));
             let from_rest_source = &*observation.provenance.source == "rest";
             let line = match (state, field) {
@@ -148,11 +151,13 @@ fn stated(object: Object<'_>, field: &Field, value: &Value) -> Option<String> {
         // The catalogue has some links as text, so the adaptor leaves the path
         // that tmsh wrote. A description is not a path.
         (Form::Text, Value::Text(text))
-            if &*field.name != "description" && !text.contains(char::is_whitespace) =>
+            if &*field.name != "description"
+                && !keeps_backslashes(object.kind().as_str(), name)
+                && !text.contains(char::is_whitespace) =>
         {
             quote(&rooted(text, object.view())).into_owned()
         }
-        (_, value) => quote(&value.to_string()).into_owned(),
+        (_, value) => quote_field(object.kind().as_str(), name, &value.to_string()).into_owned(),
     };
     Some(format!("{name} {value}"))
 }
@@ -231,6 +236,22 @@ mod tests {
              }\n"
         );
         assert!(read.left_out.is_empty(), "{:?}", read.left_out);
+    }
+
+    #[test]
+    fn the_text_of_a_monitor_keeps_its_backslashes() {
+        let read = rest(
+            "ltm monitor http",
+            &json!({ "name": "m", "fullPath": "/Common/m", "description": r"a\\d b",
+                "recv": r"a\d+", "send": r#"GET /x\r\nHost: \"h\"\r\n"# }),
+        );
+        for line in [
+            r#"description "a\d b""#,
+            r#"recv "a\d+""#,
+            r#"send "GET /x\r\nHost: \"h\"\r\n""#,
+        ] {
+            assert!(read.text.contains(line), "{line}: {}", read.text);
+        }
     }
 
     #[test]

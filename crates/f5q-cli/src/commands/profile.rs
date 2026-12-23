@@ -217,7 +217,7 @@ fn statistics(
     let request = HttpRequest::new("GET", path).header("Accept", "application/json");
     let reply = driver
         .send_raw(&Call::new(), &request, RetryClass::Read)
-        .map_err(|problem| anyhow::anyhow!(rest::describe(&problem)))?;
+        .map_err(|problem| anyhow::anyhow!("{problem}"))?;
     let warning = reply
         .headers
         .into_iter()
@@ -250,7 +250,7 @@ fn ltm_log_since(driver: &RestDriver<rest::Exchange>, since: &str) -> anyhow::Re
     let body = match driver.get(&Call::new(), &path) {
         Ok(body) => body,
         Err(problem) if is_empty_log(&problem) => return Ok(String::new()),
-        Err(problem) => bail!(rest::describe(&problem)),
+        Err(problem) => bail!("{problem}"),
     };
     let text = body.pointer("/apiRawValues/apiAnonymous");
     text.and_then(serde_json::Value::as_str)

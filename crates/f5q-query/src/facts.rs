@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use bigip_adaptor::CODE;
-use bigip_conf_tree::objects::{port_number, quote};
+use bigip_conf_tree::objects::{keeps_backslashes, port_number, quote};
 use bigip_conf_tree::parser::helpers::{
     Property, parse_list_block, parse_property_occurrences, unquote,
 };
@@ -476,7 +476,7 @@ impl<'v> Facts<'v> {
                     Some(folder) => format!("{folder}/{endpoint}"),
                     None => endpoint.to_string(),
                 }),
-                Value::Text(text) => self.word(field, text),
+                Value::Text(text) => self.word(object, field, text),
                 value => Content::Word(value.to_string()),
             }),
             FieldState::Opaque(text) => match carrier {
@@ -485,7 +485,7 @@ impl<'v> Facts<'v> {
                     Some(text) => block(&text),
                     None => Fact::stated(Content::Word(text.to_string())),
                 },
-                Carrier::Tmsh => Fact::stated(self.word(field, text)),
+                Carrier::Tmsh => Fact::stated(self.word(object, field, text)),
             },
             FieldState::Unread(_) => Fact::nothing(FieldStatus::Unknown),
             _ => Fact::nothing(FieldStatus::Unset),
@@ -494,7 +494,10 @@ impl<'v> Facts<'v> {
 
     /// The catalogue has some links and lists as text, so the adaptor leaves
     /// them as the source wrote them. A description is not a path.
-    fn word(&self, field: &Field, text: &str) -> Content {
+    fn word(&self, object: Object<'_>, field: &Field, text: &str) -> Content {
+        if keeps_backslashes(object.kind().as_str(), &field.tmsh) {
+            return Content::Word(text.to_owned());
+        }
         let block = text.starts_with('{') && text.ends_with('}');
         let path = field.form == Form::Text
             && &*field.name != "description"

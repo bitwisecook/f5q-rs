@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use bigip_control::Problem;
 use bigip_control::driver::rest::{Credentials as Login, RestDriver, Session};
 use bigip_control::transport::https::{Https, Options};
 
@@ -62,13 +61,4 @@ pub(in crate::commands) fn driver(
     timeout: f64,
 ) -> Result<RestDriver<Exchange>, String> {
     exchange(credentials, insecure, timeout).map(RestDriver::new)
-}
-
-/// The problem with what the device said, which `Display` leaves out.
-#[must_use]
-pub fn describe(problem: &Problem) -> String {
-    match &problem.native.text {
-        Some(text) if !text.is_empty() => format!("{problem}: {}", text.trim_end()),
-        _ => problem.to_string(),
-    }
 }
