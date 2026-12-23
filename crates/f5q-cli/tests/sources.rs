@@ -191,7 +191,12 @@ fn shell(command: &str) -> Result<String, String> {
         Some(quoted) => quoted.trim_matches('\''),
         None => command,
     };
-    match command.strip_prefix("cd / ; ") {
+    if let Some(target) = command.strip_prefix("cd /Common; list net stp") {
+        assert_eq!(target, " all-properties");
+        return Ok("net stp cist {\n    priority 4096\n}\n".to_owned());
+    }
+    let root = command.strip_prefix("cd / ; ");
+    match root.or_else(|| command.strip_prefix("cd /; ")) {
         Some(command) => tmsh_list(command).map(|text| relative(&text)),
         None => tmsh_list(command),
     }
@@ -219,6 +224,15 @@ fn tmsh_list(command: &str) -> Result<String, String> {
     // Some kinds do not take `recursive`, and tmsh then reads it as a name.
     if target == "net stp recursive" {
         return Err("01020036:3: The requested STP (/recursive) was not found.".to_owned());
+    }
+    if target == "sys folder recursive one-line" {
+        return Ok("sys folder / { }\nsys folder Common { }\nsys folder Shop { }\n".to_owned());
+    }
+    if target == "net stp" {
+        return Ok(String::new());
+    }
+    if target == "net interface recursive" {
+        return Err("01070822:3: Access Denied: the role cannot read interfaces.".to_owned());
     }
     let (header, all) = match target.strip_suffix(" recursive") {
         Some(kind) => (format!("{kind} /"), true),
@@ -674,6 +688,16 @@ fn the_reads_of_a_link_query_share_a_login() {
 
 /// `net stp` does not take `recursive`, so tmsh looks for an object of that name.
 #[test]
+fn a_kind_that_does_not_take_recursive_is_read() {
+    let device = ssh::Endpoint::start();
+    let input = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
+    let run = ask(&input, ".net.stp[] | [.name, .priority]");
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    let output: Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(output, json!([["cist", "4096"]]));
+}
+
+#[test]
 fn an_answer_without_a_kind_says_that_it_is_incomplete() {
     let device = ssh::Endpoint::start();
     let input = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
@@ -681,15 +705,11 @@ fn an_answer_without_a_kind_says_that_it_is_incomplete() {
     let run = ask(&input, walk);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let warning =
-        "the answer can be incomplete, with objects or links missing: cannot read net stp";
+        "the answer can be incomplete, with objects or links missing: cannot read net interface";
     assert!(run.stderr.trim_end().ends_with(warning), "{}", run.stderr);
-    let named = ask(&input, ".net.stp[]");
+    let named = ask(&input, ".net.interface[]");
     assert_eq!((named.code, named.stdout.as_str()), (2, ""));
-    assert!(
-        named.stderr.contains("(/recursive) was not found"),
-        "{}",
-        named.stderr
-    );
+    assert!(named.stderr.contains("Access Denied"), "{}", named.stderr);
 }
 
 /// A device without a kind gives a complete answer.
