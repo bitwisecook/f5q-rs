@@ -102,7 +102,7 @@ pub(crate) fn object_view(loaded: &[bigip_conf::input::LoadedConfig]) -> bigip_o
     view
 }
 
-/// BIG-IP merges the definitions of an object in one file. The view does not.
+/// Names the definitions that are not merged.
 #[cfg(feature = "cli")]
 pub(crate) fn warn_of_repeated(repeated: &[String]) {
     if let Some(first) = repeated.first() {

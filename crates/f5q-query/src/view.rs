@@ -73,11 +73,12 @@ pub(crate) enum Direction {
 #[derive(Clone, Debug)]
 pub struct ObjectGraph(View);
 
-/// Reads text sources into one view, and names each repeated definition.
+/// Reads text sources into one view, and names each definition that is not
+/// merged.
 ///
-/// The second list has each object that an earlier source, or an earlier
-/// stanza, already defined. A view holds an object once, with the values of its
-/// first definition.
+/// The reader merges the stanzas of an object in one source where it knows the
+/// rule of BIG-IP. The second list has each other object that an earlier source
+/// or stanza already defined. The view has the values of its first definition.
 #[must_use]
 pub fn read_view(sources: &[TextSource<'_>]) -> (View, Vec<String>) {
     let sources: Vec<_> = sources.iter().copied().map(GraphSource::Text).collect();
@@ -164,9 +165,9 @@ fn build(schema: &Schema, coverage: Coverage, inputs: Vec<Input>) -> View {
         .expect("each object is there once, and the reader gives only its own links")
 }
 
-/// Each object once, with the values of its first definition and the links of
-/// all of them. BIG-IP merges the definitions, so what a later one names is in
-/// use.
+/// Each object once. If the reader did not merge its definitions, it has the
+/// values of the first one and the links of all of them, because what a later
+/// one names is in use too.
 fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
     let mut places = HashMap::new();
     let mut kept: Vec<Input> = Vec::with_capacity(inputs.len());
@@ -202,9 +203,8 @@ fn absorb(kept: &mut Input, other: Input) {
     }
 }
 
-/// The objects that the text defines more than one time.
-#[must_use]
-pub fn repeated_definitions(text: &str) -> Vec<String> {
+/// The header of each stanza of an object that an earlier stanza defined.
+pub(crate) fn repeated_headers(text: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let headers = tmsh::stanzas(text)
         .0
@@ -215,6 +215,38 @@ pub fn repeated_definitions(text: &str) -> Vec<String> {
         .filter(|header| {
             let module = header.split(' ').next().unwrap_or_default();
             MODULE_NAMES.contains(&module) && !seen.insert(header.clone())
+        })
+        .collect()
+}
+
+/// Whether a header is that of the object. `family` is its kind, or the start
+/// of it, such as `ltm monitor`. The header can have a name without a folder.
+pub(crate) fn defines(header: &str, family: &str, path: &str) -> bool {
+    let Some(rest) = header.strip_prefix(family) else {
+        return false;
+    };
+    let name = rest.rsplit(' ').next().unwrap_or_default();
+    rest.starts_with(' ') && (path == name || path.ends_with(&format!("/{name}")))
+}
+
+/// The objects that the text defines more than one time in a way that the
+/// reader does not merge. A query then gives the values of the first one.
+#[must_use]
+pub fn unmerged_definitions(text: &str) -> Vec<String> {
+    let repeated = repeated_headers(text);
+    if repeated.is_empty() {
+        return repeated;
+    }
+    let read = read_objects(text, "/Common", bigip_adaptor::schema());
+    let mut seen = HashSet::new();
+    let names = read.inputs.iter().map(|input| {
+        let name = input.name.as_deref().unwrap_or_default();
+        format!("{} {name}", input.kind).trim_end().to_owned()
+    });
+    names
+        .filter(|name| {
+            let module = name.split(' ').next().unwrap_or_default();
+            MODULE_NAMES.contains(&module) && !seen.insert(name.clone())
         })
         .collect()
 }

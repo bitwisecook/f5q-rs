@@ -8,16 +8,16 @@ F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-co
 
 | Repository | The pins on main give | The port was built with | Tag to pin |
 | --- | --- | --- | --- |
-| bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-control-rs |
-| bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `552a1a0` | `bigip-shared-object-v3`, through bigip-control-rs |
-| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `96d029e` | `bigip-shared-object-v3` |
+| bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-conf-rs |
+| bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `4c4bcf3` | `bigip-shared-object-v4`, through bigip-conf-rs |
+| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `0bb5ac3` | `bigip-shared-object-v4` |
 | bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `28838df3` | `bigip-control-v1` |
 
-`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-control-rs, and ignores the ones that bigip-conf-rs names. At the revisions above, both name the same tags.
+`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. `bigip-control-v1` still names `bigip-shared-object-v3` of the tree, and builds with the newer one.
 
 ## Order
 
-1. **bigip-conf-rs.** Done: `bigip-shared-object-v3` is `96d029e`.
+1. **bigip-conf-rs.** Done: `bigip-shared-object-v4` is `0bb5ac3`.
 2. **bigip-control-rs.** Done: `bigip-control-v1` is `28838df3`.
 3. **f5q-rs.** Run the checks below from clean siblings, and merge the port. Move to the next tag of bigip-control-rs before a release.
 4. **bigip-report.** Move its F5Q pin last. It builds F5Q for WebAssembly, so check that target too.
@@ -31,6 +31,7 @@ F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-co
 - **Defaults and absent fields.** Both read as an empty value, as before. The new function `field_state` tells them apart, and `provenance` gives the source, archive file and revision. See [What each source gives a query](f5-query-sources.md).
 - **Quoted values.** A query gives a value without its quotes and backslashes. Before, a description kept its backslashes, and the subject of a certificate kept its quotes. An edit writes them again.
 - **Text of a monitor.** BIG-IP keeps each backslash in `send`, `recv` and `recv-disable`, so a query gives them and an edit and `pull` write them as they are. A double quote in a new value needs a backslash before it.
+- **Repeated definitions.** Two stanzas of one object are merged as BIG-IP does it, so a later value wins. An edit of such an object is refused.
 - **Full names.** An address or link without a folder gets one, such as `/Common/10.0.2.100` in a SNAT pool.
 - **HA groups.** They are at `.sys["ha-group"]`, because the tmsh type is `sys ha-group`. Before, they were at `.cm["ha-group"]`, which matched nothing on a BIG-IP. `state` replaces `enabled-state`.
 - **`none`.** A field with `none` is empty.

@@ -27,6 +27,7 @@ use bigip_conf_tree::objects::{is_quotable, keeps_backslashes, quote_field};
 use crate::errors::QueryError;
 use crate::rewrite::{RenameReport, rename_object};
 use crate::value::{FieldSlot, MAX_VALUE_WALK_DEPTH, Value};
+use crate::view::{defines, repeated_headers};
 
 /// Identity fields whose location is the stanza header — writes to these route
 /// through the [`rename_object`] token-rewrite engine.
@@ -448,7 +449,9 @@ fn describe_str(value: &Value) -> String {
 /// `<field> { ... }` block. Slots are checked for overlap before application.
 fn splice_edits(source: &str, ops: &[&EditOp], uri: &str) -> Result<String, QueryError> {
     let mut placed: Vec<(usize, usize, String, &EditOp)> = Vec::new();
+    let repeated = repeated_headers(source);
     for op in ops {
+        refuse_repeated(&repeated, op)?;
         if let Some(slot) = &op.field_slot {
             let new_text = match &op.new_value {
                 Value::Str(text) if keeps_backslashes(&member_kind(op), &op.field_name) => {
@@ -548,6 +551,18 @@ fn format_value(
         // `str(value)` fall-through for any other shape.
         other => Ok(other.describe()),
     }
+}
+
+/// Refuses an edit of an object with more than one definition. BIG-IP merges
+/// them, and the value of a later one can win over the edit.
+fn refuse_repeated(repeated: &[String], op: &EditOp) -> Result<(), QueryError> {
+    let is_object = |header: &&String| defines(header, &op.object_kind, &op.object_path);
+    repeated.iter().find(is_object).map_or(Ok(()), |header| {
+        Err(QueryError::edit(format!(
+            "cannot edit field {}: the source has more than one definition of {header}, and BIG-IP merges them",
+            crate::eval::pyr_pub(&op.field_name)
+        )))
+    })
 }
 
 /// A kind in the family of the object, such as `ltm monitor *`: an edit has

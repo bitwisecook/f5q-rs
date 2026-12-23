@@ -880,7 +880,7 @@ pub fn run_query_verb(
     let n_sources = sources.len() + side_inputs.len();
 
     for (_, text) in &sources {
-        super::warn_of_repeated(&f5q_query::view::repeated_definitions(text));
+        super::warn_of_repeated(&f5q_query::view::unmerged_definitions(text));
     }
 
     let mut query_opts = QueryOptions {

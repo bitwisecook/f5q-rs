@@ -2129,7 +2129,8 @@ fn build_object_ref(found: &Found, root: &Rc<Root>) -> Value {
                 field_slots.insert(key, slot);
             }
         }
-        if found.kind == "ltm pool" {
+        // The members of a repeated pool are in more than one stanza.
+        if found.kind == "ltm pool" && !found.is_repeated {
             member_slots = pool_member_slots(body, start + open, root).into_iter();
         }
     }

@@ -21,6 +21,7 @@ use bigip_object::{Kind, ObjectRef, View};
 
 use crate::facts::{Facts, Reader, observation};
 use crate::projection::projected;
+use crate::view::{defines, repeated_headers};
 
 /// What the caller has already read for a source, instead of its text.
 #[derive(Clone, Debug)]
@@ -53,6 +54,8 @@ pub(crate) struct Found {
     body: Body,
     /// The stanza in the text of the source.
     pub stanza: Option<(usize, usize)>,
+    /// Whether the text has more than one stanza for the object.
+    pub is_repeated: bool,
     file: Option<Arc<str>>,
 }
 
@@ -116,6 +119,10 @@ impl Objects {
         let archive = set.format != Format::Scf;
         let starts = starts(&set);
         let mut found = other_kinds(&set, &starts);
+        let repeated: Vec<_> = set
+            .config()
+            .flat_map(|file| repeated_headers(file.text().unwrap_or_default()))
+            .collect();
         let digest = set.sha256.clone();
         let plan = ReadPlan {
             kinds: [Kind::new("ltm virtual")].into(),
@@ -138,9 +145,11 @@ impl Objects {
             let start = file
                 .as_deref()
                 .map_or(Some(0), |file| starts.get(file).copied());
+            let name = object.name().unwrap_or_default();
             found.push(Found {
                 kind,
-                name: object.name().unwrap_or_default().to_owned(),
+                name: name.to_owned(),
+                is_repeated: repeated.iter().any(|header| defines(header, kind, name)),
                 body: Body::Viewed(0, object.reference().clone()),
                 stanza: span
                     .zip(start)
@@ -175,6 +184,7 @@ impl Objects {
                     name: object.name().unwrap_or_default().to_owned(),
                     body: Body::Viewed(position, object.reference().clone()),
                     stanza: None,
+                    is_repeated: false,
                     file: None,
                 });
             }
@@ -289,6 +299,7 @@ fn other_kinds(set: &ConfigSet, starts: &HashMap<String, usize>) -> Vec<Found> {
                 name,
                 body: Body::Text,
                 stanza: Some((start + block.header_offset, start + block.end_offset)),
+                is_repeated: false,
                 file: (set.format != Format::Scf).then(|| file.path.as_str().into()),
             });
         }

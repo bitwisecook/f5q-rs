@@ -39,7 +39,7 @@ Text queries behave as follows.
 | An address or a list entry without a folder | The full name, as REST gives it, such as `/Common/10.0.2.100` in a SNAT pool |
 | `source_file` | The URI of the input, or `stdin://input` |
 | `provenance` | The source, the file in the archive, the revision, and whether the read was complete |
-| An object that is there more than once | The first definition |
+| An object that is there more than once | One object, merged as BIG-IP does it. Where the rule is not known, such as for two bodies of an iRule, the first definition and a warning. An edit of a field is refused. |
 | An edit with `--write` | Changes the named value or name, and keeps all other text |
 | An edit with `--in-place` on a UCS | Refused, and the archive is unchanged |
 
