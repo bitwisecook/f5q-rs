@@ -8,6 +8,8 @@
 //! because it can only make a UCS, and that saves the running configuration.
 //! `auto` (the default) uses SSH when the REST port does not answer.
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -254,11 +256,30 @@ fn format_fetch_timestamp(timestamp: Timestamp) -> String {
         .timestamp_to_string(&timestamp)
 }
 
+/// Writes a file that only its owner can read. It replaces an old file, because
+/// a write into one would keep its mode.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut staging = path.as_os_str().to_os_string();
+    staging.push(format!(".{}.partial", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&staging)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| std::fs::rename(&staging, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    written
+}
+
 /// Write `config.scf`, optionally `config.ucs`, and `fetch.meta` into `out_dir`.
 fn write_result(result: &FetchResult, out_dir: &Path) -> Result<(), String> {
-    std::fs::write(out_dir.join("config.scf"), &result.scf).map_err(|e| e.to_string())?;
+    write_private(&out_dir.join("config.scf"), result.scf.as_bytes()).map_err(|e| e.to_string())?;
     if let Some(ucs) = &result.ucs {
-        std::fs::write(out_dir.join("config.ucs"), ucs).map_err(|e| e.to_string())?;
+        write_private(&out_dir.join("config.ucs"), ucs).map_err(|e| e.to_string())?;
     }
     let meta = format!(
         "host = {}\ntransport = {}\nformat = {}\nfetched_at = {}\n",
@@ -267,7 +288,7 @@ fn write_result(result: &FetchResult, out_dir: &Path) -> Result<(), String> {
         result.fmt,
         format_fetch_timestamp(result.fetched_at),
     );
-    std::fs::write(out_dir.join("fetch.meta"), meta).map_err(|e| e.to_string())?;
+    write_private(&out_dir.join("fetch.meta"), meta.as_bytes()).map_err(|e| e.to_string())?;
     Ok(())
 }
 

@@ -892,8 +892,24 @@ fn a_device_that_needs_a_passphrase_gives_an_encrypted_ucs() {
     assert_eq!(run.code, 2);
     assert!(run.stderr.contains("--passphrase-env"), "{}", run.stderr);
 
+    // A file from an older version is open to other users.
+    std::fs::create_dir_all(&bundle).unwrap();
+    std::fs::write(bundle.join("config.scf"), "old").unwrap();
     let run = fetch(&["--format", "ucs", "--passphrase-env", "UCS_PASSPHRASE"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&bundle).unwrap() {
+        let entry = entry.unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = entry.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{entry:?}");
+        }
+        files.push(entry.file_name().into_string().unwrap());
+    }
+    files.sort();
+    assert_eq!(files, ["config.scf", "config.ucs", "fetch.meta"]);
     assert_eq!(
         std::fs::read(bundle.join("config.ucs")).unwrap(),
         encrypted_ucs()

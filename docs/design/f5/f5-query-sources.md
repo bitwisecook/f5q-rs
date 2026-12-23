@@ -122,7 +122,7 @@ f5 fetch --transport ssh --format ucs --passphrase-env UCS_PASSPHRASE -o bundle 
 F5_UCS_PASSPHRASE=$UCS_PASSPHRASE f5 query '.ltm.pool[].name' bundle/config.ucs
 ```
 
-`config.ucs` is encrypted. `config.scf` next to it is not: `fetch` writes the text of the configuration for each format. The passphrase goes to the input of tmsh, and is not in a command or in an error. The login shell of the account can be bash or tmsh.
+`config.ucs` is encrypted. `config.scf` next to it is not: `fetch` writes the text of the configuration for each format. Only their owner can read the files. The passphrase goes to the input of tmsh, and is not in a command or in an error. The login shell of the account can be bash or tmsh.
 
 The SSH client offers `ecdh-sha2-nistp256` and `ecdh-sha2-nistp384`, which are the only key exchanges of a guest in FIPS mode. `a_fips_device_answers_over_ssh` checks this against a server with only those two.
 
