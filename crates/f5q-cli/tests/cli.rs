@@ -236,10 +236,13 @@ fn diff_scalar_modify() {
 
 #[test]
 fn completion_registers_the_installed_name() {
-    let dir = std::env::temp_dir().join(format!("f5q-completion-{}", std::process::id()));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let dir = dir.join(format!("f5q-completion-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let installed = dir.join(format!("f5{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_f5-query"), &installed).expect("copy binary");
+    // A copy is open for writing while another test starts a process, which then
+    // keeps the file busy.
+    std::fs::hard_link(env!("CARGO_BIN_EXE_f5-query"), &installed).expect("link binary");
     let output = Command::new(&installed)
         .args(["completion", "bash"])
         .output()
