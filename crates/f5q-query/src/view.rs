@@ -1,0 +1,159 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! The objects of a query source and their links, as a view of the adaptor.
+//!
+//! Every reference that a query follows comes from the links of a [`View`], so
+//! an archive, iControl REST and tmsh give the same graph for the same
+//! configuration.
+
+use std::collections::{BTreeSet, HashSet};
+
+use bigip_conf::graph::{registry_kind, top};
+use bigip_conf_tree::{ltm, objects::read_objects, tmsh};
+use bigip_object::{Coverage, Input, Object, Schema, View};
+
+/// Configuration text, with the partition of a name that has none.
+#[derive(Clone, Copy, Debug)]
+pub struct TextSource<'a> {
+    pub uri: &'a str,
+    pub text: &'a str,
+    pub partition: &'a str,
+}
+
+/// The partition of the names without one in `tmsh list` output.
+///
+/// tmsh writes a name relative to its current folder, and a `partition` line
+/// in the object. A saved configuration has full names and no such line.
+/// `None` when no such object states a partition, or when they state more than one.
+#[must_use]
+pub fn listed_partition(text: &str) -> Option<String> {
+    let mut found = None;
+    for stanza in tmsh::stanzas(text).0 {
+        let name = tmsh::words(&stanza.header).pop();
+        if name.is_none_or(|name| name.starts_with('/')) {
+            continue;
+        }
+        let mut settings = tmsh::settings(&stanza.body).into_iter();
+        let Some(line) = settings.find(|setting| setting.key == "partition") else {
+            continue;
+        };
+        let stated = tmsh::unquote(line.value.trim()).to_owned();
+        match &found {
+            Some(partition) if *partition != stated => return None,
+            _ => found = Some(stated),
+        }
+    }
+    found
+}
+
+/// Which end of a link to go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Direction {
+    /// What an object uses.
+    Forward,
+    /// What uses an object.
+    Reverse,
+}
+
+/// The links between the objects of one or more sources.
+#[derive(Clone, Debug)]
+pub struct ObjectGraph(View);
+
+/// Reads text sources into one view, and names what it left out.
+///
+/// The second list has each object that an earlier source, or an earlier
+/// stanza, already defined. A view holds an object once, so the first
+/// definition stays.
+#[must_use]
+pub fn read_view(sources: &[TextSource<'_>]) -> (View, Vec<String>) {
+    let schema = ltm::schema();
+    let mut inputs = Vec::new();
+    let mut complete = true;
+    for source in sources {
+        let folder = format!("/{}", source.partition.trim_matches('/'));
+        let read = read_objects(source.text, &folder, &schema).in_file(source.uri);
+        complete &= read.complete;
+        inputs.extend(read.inputs);
+    }
+    let mut repeated = Vec::new();
+    let inputs = distinct(inputs, &mut repeated);
+    let coverage = if complete {
+        Coverage::Everything
+    } else {
+        Coverage::Kinds(BTreeSet::new())
+    };
+    let view = build(&schema, coverage, inputs);
+    (view, repeated)
+}
+
+fn build(schema: &Schema, coverage: Coverage, inputs: Vec<Input>) -> View {
+    View::build("text", schema, coverage, inputs)
+        .expect("each object is there once, and the reader gives only its own links")
+}
+
+/// The first definition of each object and of each part.
+fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
+    let mut seen = HashSet::new();
+    let mut kept = Vec::with_capacity(inputs.len());
+    for mut input in inputs {
+        if !seen.insert((input.kind.clone(), input.name.clone())) {
+            let name = input.name.as_deref().unwrap_or_default();
+            repeated.push(format!("{} {name}", input.kind).trim_end().to_owned());
+            continue;
+        }
+        input.parts = distinct(input.parts, repeated);
+        kept.push(input);
+    }
+    kept
+}
+
+impl ObjectGraph {
+    /// The graph of text sources that form one namespace.
+    #[must_use]
+    pub fn read(sources: &[TextSource<'_>]) -> Self {
+        Self(read_view(sources).0)
+    }
+
+    /// The view that holds the objects.
+    #[must_use]
+    pub fn view(&self) -> &View {
+        &self.0
+    }
+
+    /// The names of the objects that are not part of another.
+    pub(crate) fn names(&self) -> BTreeSet<&str> {
+        self.0
+            .objects()
+            .filter(|object| object.parent().is_none())
+            .filter_map(Object::name)
+            .collect()
+    }
+
+    /// The objects one link away from each object with this name, in the
+    /// order of kind and name. A link of a part counts as one of its owner.
+    pub(crate) fn neighbours(&self, name: &str, direction: Direction) -> Vec<Object<'_>> {
+        let seeds: Vec<Object<'_>> = self
+            .0
+            .objects()
+            .filter(|object| object.parent().is_none() && object.name() == Some(name))
+            .collect();
+        let mut found = Vec::new();
+        let mut seen: HashSet<Object<'_>> = seeds.iter().copied().collect();
+        let mut stack = seeds;
+        while let Some(object) = stack.pop() {
+            stack.extend(object.parts());
+            let linked: Vec<Object<'_>> = match direction {
+                Direction::Forward => object
+                    .links()
+                    .into_iter()
+                    .filter_map(|link| link.target.ok())
+                    .collect(),
+                Direction::Reverse => object.used_by().map(|user| user.object).collect(),
+            };
+            found.extend(linked.into_iter().map(top).filter(|&end| seen.insert(end)));
+        }
+        found.sort_by_key(|object| (registry_kind(object.kind()).unwrap_or(""), object.name()));
+        found
+    }
+}

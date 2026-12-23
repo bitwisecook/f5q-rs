@@ -7,19 +7,20 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Context, anyhow, bail};
 
+use bigip_adaptor::codec::archive::ManagedArchive;
 use bigip_conf::input::PassphraseOptions;
 use bigip_control::{
-    archive::{ArchiveDriver, Format},
-    estate::{Manifest, Plan},
-    lifecycle::{ObjectId, Observation},
-    observe::ObservationSource,
+    Call, ObjectId,
+    driver::archive::{self, Format, Open},
+    estate::{Manifest, Plan, lifecycle::Observation},
+    transport::file::File as LocalFile,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 #[derive(Deserialize)]
@@ -33,6 +34,20 @@ struct Input {
 struct Observed {
     id: ObjectId,
     observation: Observation,
+}
+
+/// Where the observations of one writer came from.
+#[derive(Serialize)]
+struct Provenance {
+    format: &'static str,
+    path: PathBuf,
+    sha256: String,
+    members: Vec<String>,
+}
+
+struct Archive {
+    provenance: Provenance,
+    managed: ManagedArchive,
 }
 
 pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
@@ -60,8 +75,11 @@ pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
         let Some(source) = archives.get(writer) else {
             continue;
         };
-        let observation = ObservationSource::observe(source, writer, id, &step.object.desired)
-            .map_err(|error| anyhow!("{id:?}: {}", error.message))?;
+        let observation = source
+            .managed
+            .observe(id, &step.object.desired)
+            .map(Observation::from)
+            .map_err(|problem| anyhow!("{id:?}: {}", problem.message))?;
         if observed.insert(id.clone(), observation).is_some() {
             bail!("estate observations overlap with an explicitly bound archive");
         }
@@ -73,7 +91,7 @@ pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
     } else {
         let sources: BTreeMap<_, _> = archives
             .iter()
-            .map(|(writer, source)| (writer, source.provenance()))
+            .map(|(writer, source)| (writer, &source.provenance))
             .collect();
         serde_json::to_writer_pretty(
             &mut stdout,
@@ -91,7 +109,7 @@ pub(crate) fn run(path: &Path, archive: &[String]) -> anyhow::Result<u8> {
 fn load_archives(
     manifest: &Manifest,
     inputs: &[String],
-) -> anyhow::Result<BTreeMap<String, ArchiveDriver>> {
+) -> anyhow::Result<BTreeMap<String, Archive>> {
     let mut archives = BTreeMap::new();
     let options = PassphraseOptions {
         allow_prompt: false,
@@ -120,9 +138,33 @@ fn load_archives(
             "qkview" => Format::Qkview,
             _ => bail!("unsupported archive format {format:?}"),
         };
-        let driver = ArchiveDriver::open(Path::new(path), format, &options)
+        let opened = open(Path::new(path), format, &options)
             .with_context(|| format!("opening archive for writer {writer:?}"))?;
-        archives.insert(writer.to_owned(), driver);
+        archives.insert(writer.to_owned(), opened);
     }
     Ok(archives)
+}
+
+fn open(path: &Path, format: Format, options: &PassphraseOptions) -> anyhow::Result<Archive> {
+    let call = Call::new();
+    let passphrase = || bigip_conf::input::resolve_passphrase(options);
+    let how = Open {
+        format: Some(format),
+        passphrase: Some(&passphrase),
+    };
+    let set = archive::open(&call, &LocalFile::new(path), how)?.set;
+    let members = if format == Format::Scf {
+        Vec::new()
+    } else {
+        set.config().map(|file| file.path.clone()).collect()
+    };
+    Ok(Archive {
+        provenance: Provenance {
+            format: format.name(),
+            path: path.to_owned(),
+            sha256: set.sha256.clone(),
+            members,
+        },
+        managed: ManagedArchive::from_set(&call, set)?,
+    })
 }

@@ -11,7 +11,7 @@
 use super::emit::render_config;
 use super::remote::auth::{ResolveOptions, resolve_credentials};
 use super::remote::json_compat::dumps_indent2;
-use super::remote::object_io::{object_to_scf_stanza, pull_object};
+use super::remote::object_io::{pull_object, pull_text};
 
 /// Parameters for [`run_pull`].
 // Each bool is a distinct user-facing CLI flag, not a state machine.
@@ -49,28 +49,22 @@ pub fn run_pull(args: &PullArgs) -> u8 {
         }
     };
 
-    let obj = match pull_object(
-        &creds,
-        args.kind,
-        args.full_path,
-        args.insecure,
-        args.timeout,
-    ) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("error: pull failed: {e}");
-            return 2;
-        }
-    };
-
-    if args.json {
-        println!("{}", dumps_indent2(&obj));
+    let (kind, path) = (args.kind, args.full_path);
+    let output = if args.json {
+        pull_object(&creds, kind, path, args.insecure, args.timeout)
+            .map(|object| dumps_indent2(&object) + "\n")
     } else {
-        let scf = object_to_scf_stanza(args.kind, &obj);
-        print!(
-            "{}",
-            render_config(&scf, args.format, "create", args.transaction, "")
-        );
+        pull_text(&creds, kind, path, args.insecure, args.timeout)
+            .map(|text| render_config(&text, args.format, "create", args.transaction, ""))
+    };
+    match output {
+        Ok(output) => {
+            print!("{output}");
+            0
+        }
+        Err(error) => {
+            eprintln!("error: pull failed: {error}");
+            2
+        }
     }
-    0
 }

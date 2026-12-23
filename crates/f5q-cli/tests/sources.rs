@@ -161,28 +161,63 @@ fn archive(member: &str, text: &str) -> Vec<u8> {
     archive.into_inner().unwrap().finish().unwrap()
 }
 
-/// `tmsh list <type> <path>` over the checkout configuration.
+/// A shell command of the client that starts tmsh, answered from the checkout
+/// configuration.
+fn shell(command: &str) -> Result<String, String> {
+    if command == "true" {
+        return Ok(String::new());
+    }
+    let command = command.strip_prefix("tmsh ").expect(command);
+    let command = command.strip_prefix("-q ").unwrap_or(command);
+    let command = match command.strip_prefix("-c ") {
+        Some(quoted) => quoted.trim_matches('\''),
+        None => command,
+    };
+    match command.strip_prefix("cd / ; ") {
+        Some(command) => tmsh_list(command).map(|text| relative(&text)),
+        None => tmsh_list(command),
+    }
+}
+
+/// Text as tmsh writes it in the root folder: each path without its first `/`.
+fn relative(text: &str) -> String {
+    if text.starts_with("ltm rule ") {
+        return text.replacen("ltm rule /", "ltm rule ", 1);
+    }
+    [" /Common/", " /Shop/"]
+        .iter()
+        .fold(text.to_owned(), |text, path| {
+            text.replace(path, &path.replacen('/', "", 1))
+        })
+}
+
+/// `tmsh list <type> <path>`, or `tmsh list <type> recursive`.
 fn tmsh_list(command: &str) -> Result<String, String> {
-    let target = command.strip_prefix("tmsh list ").expect("tmsh list");
-    let header = format!("{target} {{");
-    let start = CHECKOUT
-        .match_indices(&header)
-        .map(|(at, _)| at)
-        .find(|&at| CHECKOUT[..at].ends_with('\n'));
-    let Some(start) = start else {
+    let target = command.strip_prefix("list ").expect(command);
+    if target == "sys db security.configexport value" {
+        return Ok("sys db security.configexport {\n    value \"true\"\n}\n".to_owned());
+    }
+    let target = target.strip_suffix(" all-properties").unwrap_or(target);
+    let (header, all) = match target.strip_suffix(" recursive") {
+        Some(kind) => (format!("{kind} /"), true),
+        None => (format!("{target} {{"), false),
+    };
+    let mut found = String::new();
+    let mut depth = 0;
+    for line in CHECKOUT.split_inclusive('\n') {
+        if depth > 0 || line.starts_with(&header) {
+            found += line;
+            depth += line.matches('{').count();
+            depth -= line.matches('}').count();
+        }
+    }
+    if found.is_empty() && !all {
         let path = target.rsplit(' ').next().unwrap();
         return Err(format!(
             "01020036:3: The requested object ({path}) was not found."
         ));
-    };
-    let mut depth = 0;
-    let stanza = CHECKOUT[start..].split_inclusive('\n').take_while(|line| {
-        let open = depth > 0 || line.starts_with(&header);
-        depth += line.matches('{').count();
-        depth -= line.matches('}').count();
-        open
-    });
-    Ok(stanza.collect())
+    }
+    Ok(found)
 }
 
 // Archive
@@ -315,7 +350,7 @@ fn rest(endpoint: &https::Endpoint, args: &[&str]) -> Run {
 }
 
 #[test]
-fn rest_objects_answer_queries_only_after_pull_renders_them_as_text() {
+fn rest_objects_answer_queries_after_pull_writes_them_as_text() {
     let endpoint = https::Endpoint::start(CHECKOUT_REST);
     let mut text = String::new();
     let mut requests = Vec::new();
@@ -333,12 +368,15 @@ fn rest_objects_answer_queries_only_after_pull_renders_them_as_text() {
             assert_eq!(run.code, 0, "{path}: {}", run.stderr);
             text += &run.stdout;
             requests.push(format!(
-                "GET /mgmt/tm/{collection}/{}",
+                "GET /mgmt/tm/{collection}/{}?expandSubcollections=true",
                 path.replace('/', "~")
             ));
         }
     }
-    assert_eq!(endpoint.requests(), requests);
+    // The adaptor reads until two reads have the same revisions.
+    let mut sent = endpoint.requests();
+    sent.dedup();
+    assert_eq!(sent, requests);
     let scratch = Scratch::new();
     let input = scratch.write("pulled.conf", text.as_bytes());
     check_golden(
@@ -356,7 +394,7 @@ fn rest_reports_a_missing_object() {
     let run = rest(&endpoint, &["pull", "pool", "/Shop/none"]);
     assert_eq!(run.code, 2);
     assert!(run.stdout.is_empty());
-    assert!(run.stderr.contains("404"), "{}", run.stderr);
+    assert!(run.stderr.contains("not found"), "{}", run.stderr);
 }
 
 /// The pinned REST client refuses every write, and a UCS save is one. A
@@ -381,7 +419,131 @@ fn rest_cannot_fetch_a_whole_configuration() {
     assert!(device.commands().is_empty());
 }
 
+// A device as the input of a query
+
+fn ask(input: &str, query: &str) -> Run {
+    let args = ["query", "--json", "--insecure", "--no-prompt", query, input];
+    f5(&args, b"", &Scratch::new().0)
+}
+
+/// Each query with its answer from the text, and from each device where it is
+/// different.
+#[test]
+fn a_device_answers_the_queries_over_rest_and_tmsh() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let device = ssh::Endpoint::start();
+    let rest = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let tmsh = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
+    let answer = |input: &str, query: &str| {
+        let run = ask(input, query);
+        let output: Option<Value> = serde_json::from_str(&run.stdout).ok();
+        let stderr = run
+            .stderr
+            .trim_end()
+            .replace(&https.port.to_string(), "PORT");
+        match (output, stderr.as_str()) {
+            (Some(output), "") => output,
+            (output, stderr) => json!({ "exit": run.code, "output": output, "stderr": stderr }),
+        }
+    };
+    let captured: Vec<_> = QUERIES
+        .iter()
+        .filter(|query| !query.contains("ref") && !query.contains("check_"))
+        .map(|query| {
+            let (rest, tmsh) = (answer(&rest, query), answer(&tmsh, query));
+            if rest == tmsh {
+                json!({ "query": query, "output": rest })
+            } else {
+                json!({ "query": query, "rest": rest, "tmsh": tmsh })
+            }
+        })
+        .collect();
+    check_golden("device.json", &Value::from(captured));
+}
+
+/// A walk of the links can end at any kind, so it reads every kind.
+#[test]
+fn a_link_query_reads_every_kind_of_a_device() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let query = "[.ltm.pool[] | [.name, referenced_by(.)]]";
+    let run = ask(&input, query);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let output: Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(
+        output,
+        json!([[
+            ["blue", ["/Shop/checkout"]],
+            ["green", ["/Shop/route"]],
+            ["images", []]
+        ]])
+    );
+    assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
+    assert!(run.stderr.contains("cannot read "), "{}", run.stderr);
+}
+
+#[test]
+fn a_query_reads_only_the_kinds_that_it_looks_at() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let run = ask(&input, ".ltm.virtual[].pool.members[].address");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let mut sent = https.requests();
+    sent.dedup();
+    let page = "expandSubcollections=true&%24top=500&%24skip=0";
+    assert_eq!(
+        sent,
+        ["virtual", "pool"].map(|kind| format!("GET /mgmt/tm/ltm/{kind}?{page}"))
+    );
+}
+
+/// A wrong answer looks the same as an empty one, so the exit status tells.
+#[test]
+fn a_kind_that_the_adaptor_cannot_read_is_an_error() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let run = ask(&input, ".sys.dns[]");
+    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
+    assert!(run.stderr.contains("sys dns"), "{}", run.stderr);
+}
+
+#[test]
+fn a_query_does_not_change_a_device() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let run = ask(&input, ".ltm.pool[\"/Shop/blue\"].description = \"x\"");
+    assert_eq!((run.code, run.stdout.as_str()), (2, ""));
+    assert!(
+        run.stderr.contains("cannot change a device"),
+        "{}",
+        run.stderr
+    );
+    assert!(https.requests().iter().all(|sent| sent.starts_with("GET ")));
+}
+
 // tmsh
+
+/// A BIG-IP in FIPS mode offers only the key exchanges with a NIST curve.
+#[test]
+fn a_fips_device_answers_over_ssh() {
+    let device = ssh::Endpoint::start_fips();
+    let port = device.port.to_string();
+    let scratch = Scratch::new();
+    let run = |args: &[&str]| {
+        let mut args = args.to_vec();
+        args.extend(["--host", "127.0.0.1", "--ssh-port", &port, "--user", USER]);
+        args.push("--no-prompt");
+        let run = f5(&args, b"", &scratch.0);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run.stdout
+    };
+    let read = ["tmsh-read", "pool", "/Shop/blue", "--via", "ssh", "--field"];
+    let read = run(&[&read[..], &["monitor_policy"]].concat());
+    assert!(read.contains("/Common/checkout_http"), "{read}");
+    let fetched = run(&["fetch", "--transport", "ssh", "-o", "-"]);
+    assert_eq!(fetched, CHECKOUT);
+    assert_eq!(device.saved(), [""; 0]);
+}
 
 #[test]
 fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
@@ -393,7 +555,11 @@ fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
     let bundle = scratch.0.join("bundle");
     let bundle = bundle.to_str().unwrap();
     for (format, saves) in [("scf", 1), ("ucs", 1), ("both", 2)] {
-        let before = device.commands().len();
+        let saved = || {
+            let commands = device.commands();
+            commands.iter().filter(|c| c.contains(" save ")).count()
+        };
+        let before = saved();
         let run = f5(
             &[
                 "fetch",
@@ -415,7 +581,12 @@ fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
             &scratch.0,
         );
         assert_eq!(run.code, 0, "{format}: {}", run.stderr);
-        assert_eq!(device.commands().len() - before, saves, "{format}");
+        assert_eq!(saved() - before, saves, "{format}");
+        assert_eq!(
+            device.saved(),
+            [""; 0],
+            "{format}: a copy stays on the device"
+        );
         assert_eq!(
             answers(&format!("{bundle}/config.scf"), b""),
             expected,
@@ -496,4 +667,42 @@ fn tmsh_list_output_is_queried_as_configuration_text() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let output: Value = serde_json::from_str(&run.stdout).unwrap();
     check_golden("tmsh-list.json", &output);
+}
+
+/// In the folder of a partition, tmsh writes names without it, and the
+/// partition on a line of its own.
+#[test]
+fn a_partition_line_gives_the_partition_of_a_name_without_one() {
+    let scratch = Scratch::new();
+    let paths = |text: &str, more: &[&str]| {
+        let query = "(.ltm.virtual[], .ltm.pool[]) | .\"full-path\"";
+        let args = [&["query", "--raw"], more, &[query, "-"]].concat();
+        let run = f5(&args, text.as_bytes(), &scratch.0);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        run.stdout
+    };
+    let listed = "ltm virtual web {\n    partition Shop\n    pool blue\n}\n\
+                  ltm pool blue {\n    partition Shop\n}\n";
+    assert_eq!(paths(listed, &[]), "/Shop/web\n/Shop/blue\n");
+    assert_eq!(
+        paths(listed, &["--partition", "Other"]),
+        "/Other/web\n/Other/blue\n"
+    );
+    let query = ".ltm.virtual[].pool.\"full-path\"";
+    let run = f5(
+        &["query", "--raw", query, "-"],
+        listed.as_bytes(),
+        &scratch.0,
+    );
+    assert_eq!(run.stdout, "/Shop/blue\n", "{}", run.stderr);
+    let full = "ltm pool /Shop/blue {\n    partition Shop\n}\nltm pool bare { }\n";
+    assert_eq!(paths(full, &[]), "/Shop/blue\n/Common/bare\n");
+    let edit = ".ltm.pool[].description = \"x y\"";
+    let text = "ltm pool blue {\n    description old\n    partition Shop\n}\n";
+    let run = f5(
+        &["query", "--write", edit, "-"],
+        text.as_bytes(),
+        &scratch.0,
+    );
+    assert_eq!(run.stdout, text.replace("old", "\"x y\""));
 }

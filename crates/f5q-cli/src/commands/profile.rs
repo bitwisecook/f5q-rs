@@ -12,14 +12,21 @@ use std::{
 
 use anyhow::{Context, bail};
 use bigip_control::{
-    managed::NativeAppliance,
-    profile::{RecordOrder, ReplayScope, TimingSample, attribute, disassemble, replay},
+    Call, FieldState, ObjectRef, Problem, RetryClass, Value,
+    blocking::{Adaptor, Device, Providers},
+    driver::rest::{RestDriver, rest_name},
+    profile::{
+        CONNECTION_STATS_KIND, ConnectionSnapshot, RecordOrder, ReplayScope, TimingSample,
+        attribute, decode_connections, decode_timing, disassemble, replay,
+    },
+    stats::rest::{RestSamples, Rule},
+    transport::{Connection, HttpRequest},
 };
 use serde::Serialize;
 use serde_json::json;
 
 use super::remote::{
-    auth::{ResolveOptions, resolve_credentials},
+    auth::{Credentials, ResolveOptions, resolve_credentials},
     rest,
 };
 use crate::cli::{ProfileCommand, ProfileConnection};
@@ -38,7 +45,7 @@ pub(crate) fn run(command: &ProfileCommand) -> anyhow::Result<u8> {
             client_server_port,
             connection,
         } => {
-            let connections = appliance(connection)?.connections(*client_server_port)?;
+            let connections = connections(&driver(connection)?, *client_server_port)?;
             emit("connections", &connections)?;
         }
         ProfileCommand::Disassemble { bytecode } => {
@@ -69,9 +76,7 @@ pub(crate) fn run(command: &ProfileCommand) -> anyhow::Result<u8> {
                     .as_deref()
                     .context("missing log start timestamp")?
                     .parse()?;
-                let log = appliance(connection)?
-                    .ltm_log_since(&since.to_string())?
-                    .unwrap_or_default();
+                let log = ltm_log_since(&driver(connection)?, &since.to_string())?;
                 (log, RecordOrder::NewestFirst)
             };
             let scope = ReplayScope {
@@ -104,37 +109,42 @@ fn timing(
     samples: u32,
     source: Option<&Path>,
 ) -> anyhow::Result<()> {
-    let appliance = appliance(connection)?;
+    let call = Call::new();
     if samples == 1 && source.is_none() {
-        return emit(
-            "timing",
-            &json!({"timing": appliance.rule_timing(rule)?, "execution_deltas": []}),
-        );
+        let path = format!("/mgmt/tm/ltm/rule/{}/stats", rest_name(rule));
+        let (body, warning) = statistics(&driver(connection)?, &path)?;
+        let timing = decode_timing(&body, rule, warning)
+            .with_context(|| format!("unexpected rule timing rows for {rule}"))?;
+        return emit("timing", &json!({"timing": timing, "execution_deltas": []}));
     }
-    let appliance = appliance.identify()?;
+    let key = ObjectRef::new("ltm rule", rule);
+    let rule: Rule = rule.parse()?;
+    let identified = driver(connection)?.appliance_identity(&call)?;
+    let timings = RestSamples::pinned(exchange(connection)?, identified);
+    let device = device(connection)?;
     let source = source.map(read_profile_file).transpose()?;
     let mut previous: Option<(Instant, TimingSample)> = None;
     for index in 0..samples {
         if index != 0 {
             std::thread::sleep(Duration::from_secs(5));
         }
-        let current = appliance.profile_timing(rule)?;
+        let current = timings.rule_timing(&call, &rule)?;
         let observed_at = Instant::now();
         let deltas = previous.as_ref().map_or_else(Vec::new, |(time, sample)| {
             current.execution_deltas(sample, observed_at.duration_since(*time))
         });
-        let source_matches = match &source {
-            Some(local) => {
-                let deployed = appliance.rule_source(rule)?;
-                current
-                    .timing
-                    .generation
-                    .is_some_and(|generation| deployed.generation() == Some(generation.0))
-                    && deployed.value() == local
-                    && appliance.current_identity()? == current.device
-            }
-            None => false,
-        };
+        let source_matches =
+            match &source {
+                Some(local) => {
+                    let view = device.load(&call, std::slice::from_ref(&key))?;
+                    let deployed = view.observation(&key).context("the iRule was not read")?;
+                    current.timing.generation.is_some_and(|generation| {
+                        deployed.provenance.revision == Some(generation.0)
+                    }) && is_source(&deployed.field("code"), local)
+                        && driver(connection)?.appliance_identity(&call)? == current.device
+                }
+                None => false,
+            };
         emit(
             "timing",
             &json!({
@@ -160,8 +170,21 @@ fn read_profile_file(path: &Path) -> anyhow::Result<String> {
     Ok(content)
 }
 
-fn appliance(connection: &ProfileConnection) -> anyhow::Result<NativeAppliance> {
-    let creds = resolve_credentials(&ResolveOptions {
+/// Whether the code of a deployed iRule is this text. A view holds the code
+/// without the whitespace at either end.
+fn is_source(code: &FieldState, local: &str) -> bool {
+    match code {
+        FieldState::Known {
+            value: Value::Text(text),
+            ..
+        }
+        | FieldState::Opaque(text) => text.trim() == local.trim(),
+        _ => false,
+    }
+}
+
+fn credentials(connection: &ProfileConnection) -> anyhow::Result<Credentials> {
+    resolve_credentials(&ResolveOptions {
         host: connection.host.as_deref(),
         user: connection.user.as_deref(),
         password: None,
@@ -169,8 +192,70 @@ fn appliance(connection: &ProfileConnection) -> anyhow::Result<NativeAppliance> 
         ssh_port: None,
         interactive: !connection.no_prompt,
     })
-    .map_err(anyhow::Error::msg)?;
-    Ok(rest::appliance(&creds, connection.insecure, 30.0)?)
+    .map_err(anyhow::Error::msg)
+}
+
+fn exchange(connection: &ProfileConnection) -> anyhow::Result<rest::Exchange> {
+    rest::exchange(&credentials(connection)?, connection.insecure, 30.0).map_err(anyhow::Error::msg)
+}
+
+fn driver(connection: &ProfileConnection) -> anyhow::Result<RestDriver<rest::Exchange>> {
+    exchange(connection).map(RestDriver::new)
+}
+
+fn device(connection: &ProfileConnection) -> anyhow::Result<Device> {
+    let driver = RestDriver::new(Connection::exchange(exchange(connection)?));
+    let adaptor = Adaptor::open([("device", driver)], Providers::in_memory())?;
+    Ok(adaptor.device("device")?)
+}
+
+/// A statistics reply, and the warning in its header.
+fn statistics(
+    driver: &RestDriver<rest::Exchange>,
+    path: &str,
+) -> anyhow::Result<(serde_json::Value, Option<String>)> {
+    let request = HttpRequest::new("GET", path).header("Accept", "application/json");
+    let reply = driver
+        .send_raw(&Call::new(), &request, RetryClass::Read)
+        .map_err(|problem| anyhow::anyhow!(rest::describe(&problem)))?;
+    let warning = reply
+        .headers
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("x-f5-api-status"))
+        .map(|(_, warning)| warning);
+    Ok((serde_json::from_slice(&reply.body)?, warning))
+}
+
+fn connections(
+    driver: &RestDriver<rest::Exchange>,
+    port: u16,
+) -> anyhow::Result<ConnectionSnapshot> {
+    let path = format!("/mgmt/tm/sys/connection?options=cs-server-port,{port},all-properties");
+    let (body, warning) = statistics(driver, &path)?;
+    if body["kind"] != CONNECTION_STATS_KIND {
+        bail!("unexpected connection statistics reply");
+    }
+    decode_connections(&body, port, warning).context("unexpected connection statistics rows")
+}
+
+/// The device reports a range without a record as an error.
+fn is_empty_log(problem: &Problem) -> bool {
+    let text = problem.native.text.as_deref();
+    text.is_some_and(|text| text.contains("No log message found"))
+}
+
+/// The LTM log from a time, newest first. A range without a record is empty.
+fn ltm_log_since(driver: &RestDriver<rest::Exchange>, since: &str) -> anyhow::Result<String> {
+    let path = format!("/mgmt/tm/sys/log/ltm/stats?options=range,{since}");
+    let body = match driver.get(&Call::new(), &path) {
+        Ok(body) => body,
+        Err(problem) if is_empty_log(&problem) => return Ok(String::new()),
+        Err(problem) => bail!(rest::describe(&problem)),
+    };
+    let text = body.pointer("/apiRawValues/apiAnonymous");
+    text.and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .context("unexpected log reply")
 }
 
 fn emit(kind: &str, data: &impl Serialize) -> anyhow::Result<()> {

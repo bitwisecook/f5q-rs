@@ -55,6 +55,7 @@ pub mod rewrite;
 pub mod runner;
 pub mod special;
 pub mod value;
+pub mod view;
 
 /// Version of the query engine shared by the CLI and its consumers.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -8,8 +8,7 @@
 //! `references_to(path)` is the path-keyed reverse query; and
 //! `check_partition_visibility()` audits every reference against the F5
 //! partition-visibility rules. All four walk the same BIG-IP reference graph
-//! `f5 grep` / `compute_grep` build — here reproduced by walking the cached
-//! [`ObjectGraph`](bigip_conf::graph::ObjectGraph) edges directly.
+//! `f5 grep` uses: the links of an [`ObjectGraph`](crate::view::ObjectGraph).
 //!
 //! These are registered as [`Builtin::Ctx`](super::Builtin::Ctx) because they
 //! need the parsed config(s) to walk: the evaluator hands them
@@ -19,103 +18,16 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use bigip_conf::graph::{ObjectGraph, ObjectNode};
 use bigip_conf::value::ObjectPath;
+use bigip_object::Object;
 
 use crate::errors::QueryError;
 use crate::eval::{EvalContext, Root};
+use crate::projection;
 use crate::value::Value;
+use crate::view::{Direction, ObjectGraph};
 
 use super::{BuiltinSpec, as_str, type_name};
-
-/// Walk direction over the reference graph, for the one-hop forward/reverse
-/// queries the builtins use.
-#[derive(Clone, Copy)]
-enum Direction {
-    Forward,
-    Reverse,
-}
-
-/// Sort key: `(kind or "", identifier)`.
-fn sort_key(node: &ObjectNode) -> (&str, &str) {
-    (node.kind.unwrap_or(""), node.identifier.as_str())
-}
-
-/// One-hop neighbour walk over the cached graph, reproducing the relevant
-/// slice of `compute_grep` for `max_depth=1`, `recurse=True`, `use_exact=True`.
-///
-/// Returns the *related* nodes (depth 1) for every seed whose identifier
-/// equals `pattern`, in `compute_grep`'s `related` order:
-/// `(depth, kind, identifier)` — and since every related node here is at
-/// depth 1, that collapses to `(kind, identifier)`. Seeds are excluded from
-/// the result, matching the BFS's seed/related split.
-fn related_one_hop<'g>(
-    graph: &'g ObjectGraph,
-    pattern: &str,
-    direction: Direction,
-) -> Vec<&'g ObjectNode> {
-    // Flatten the per-uri node lists and index nodes by id.
-    let mut all_nodes: Vec<&ObjectNode> = Vec::new();
-    for (_uri, nodes) in &graph.nodes_by_uri {
-        for node in nodes {
-            all_nodes.push(node);
-        }
-    }
-    let node_by_id =
-        |id: &str| -> Option<&ObjectNode> { all_nodes.iter().copied().find(|n| n.node_id == id) };
-
-    // Seeds: nodes whose identifier matches exactly, sorted by `sort_key`.
-    // The seed *order* does not affect the related set (related is re-sorted),
-    // but it is sorted for determinism.
-    let mut seeds: Vec<&ObjectNode> = all_nodes
-        .iter()
-        .copied()
-        .filter(|n| n.identifier == pattern)
-        .collect();
-    seeds.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
-
-    let seed_ids: BTreeSet<&str> = seeds.iter().map(|n| n.node_id.as_str()).collect();
-
-    // One-hop BFS expansion: collect every neighbour reached from a seed in
-    // the requested direction. `compute_grep` records first-visit depth and
-    // skips already-visited ids; with `max_depth=1` only depth-1 neighbours
-    // (the seeds' direct neighbours) are collected.
-    let mut visited: BTreeSet<&str> = seed_ids.clone();
-    let mut related: Vec<&ObjectNode> = Vec::new();
-    for seed in &seeds {
-        let mut neighbours: Vec<&str> = Vec::new();
-        match direction {
-            Direction::Forward => {
-                for edge in &graph.edges {
-                    if edge.source_id == seed.node_id {
-                        neighbours.push(edge.target_id.as_str());
-                    }
-                }
-            }
-            Direction::Reverse => {
-                for edge in &graph.edges {
-                    if edge.target_id == seed.node_id {
-                        neighbours.push(edge.source_id.as_str());
-                    }
-                }
-            }
-        }
-        for nid in neighbours {
-            if visited.contains(nid) {
-                continue;
-            }
-            visited.insert(nid);
-            if let Some(node) = node_by_id(nid) {
-                related.push(node);
-            }
-        }
-    }
-
-    // Related ids sorted by (depth, sort-key); all
-    // depths are 1 here, so this is `sort_key` order.
-    related.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
-    related
-}
 
 /// Resolve the [`Root`] that owns `config_uri`: the active root if its uri
 /// matches, else a named root.
@@ -158,14 +70,33 @@ fn object_relative_refs(
         )));
     };
     let root = root_for_uri(ctx, &obj.config_uri)?;
-    let graph = root.graph();
-    let related = related_one_hop(&graph, &obj.full_path, direction);
+    let graph = whole_graph(&root);
+    let related = graph.neighbours(&obj.full_path, direction);
     let out: Vec<Value> = related
         .into_iter()
-        .filter(|node| node.identifier != obj.full_path)
-        .map(|node| Value::Str(node.identifier.clone()))
+        .filter_map(Object::name)
+        .filter(|name| *name != obj.full_path)
+        .map(|name| Value::Str(name.to_owned()))
         .collect();
     Ok(Value::List(out))
+}
+
+/// The graph of the root, for a walk that can end at any kind.
+fn whole_graph(root: &Root) -> Rc<ObjectGraph> {
+    graph_of(root, projection::kinds())
+}
+
+/// The graph of the root, for a walk that ends at these kinds in any source of
+/// the namespace.
+fn graph_of<'k>(root: &Root, kinds: impl Iterator<Item = &'k str> + Clone) -> Rc<ObjectGraph> {
+    match root.merged_view.borrow().as_ref() {
+        Some(view) => view
+            .roots()
+            .iter()
+            .for_each(|root| root.touch(kinds.clone())),
+        None => root.touch(kinds),
+    }
+    root.graph()
 }
 
 /// `refs(obj)` — forward edges (the objects `obj` references).
@@ -186,15 +117,12 @@ fn bi_references_to(args: &[Value], ctx: &mut EvalContext) -> Result<Value, Quer
     if target.is_empty() {
         return Ok(Value::List(Vec::new()));
     }
-    let graph = ctx.root.graph();
-    let related = related_one_hop(&graph, target, Direction::Reverse);
+    let graph = whole_graph(&ctx.root);
+    let related = graph.neighbours(target, Direction::Reverse);
     let mut seen: Vec<String> = Vec::new();
-    for node in related {
-        if node.identifier == target {
-            continue;
-        }
-        if !seen.iter().any(|s| s == &node.identifier) {
-            seen.push(node.identifier.clone());
+    for name in related.into_iter().filter_map(Object::name) {
+        if name != target && !seen.iter().any(|s| s == name) {
+            seen.push(name.to_owned());
         }
     }
     Ok(Value::List(seen.into_iter().map(Value::Str).collect()))
@@ -202,41 +130,31 @@ fn bi_references_to(args: &[Value], ctx: &mut EvalContext) -> Result<Value, Quer
 
 /// `check_partition_visibility()` — every reference whose referrer partition
 /// can't see the target partition, as sorted `"<referrer> -> <target>"`
-/// strings. Performs a forward-grep-per-object audit; the referrer
-/// set is exactly the typed graph nodes (generic objects carry namespaced
-/// keys that never appear as graph-node identifiers).
+/// strings. It follows the links of every object that is not part of another.
 fn bi_check_partition_visibility(
     _args: &[Value],
     ctx: &mut EvalContext,
 ) -> Result<Value, QueryError> {
     let root = &ctx.root;
-    let graph = root.graph();
-
-    // Distinct referrer identifiers, in sorted order (the final result is
-    // sorted regardless, so order here only affects nothing observable).
-    let mut referrers: BTreeSet<&str> = BTreeSet::new();
-    for (_uri, nodes) in &graph.nodes_by_uri {
-        for node in nodes {
-            referrers.insert(node.identifier.as_str());
-        }
-    }
+    let graph = whole_graph(root);
 
     let mut violations: BTreeSet<String> = BTreeSet::new();
-    for referrer_path in referrers {
+    for referrer_path in graph.names() {
         let Some(referrer) = ObjectPath::try_parse(referrer_path) else {
             continue;
         };
-        for node in related_one_hop(&graph, referrer_path, Direction::Forward) {
-            if node.identifier == referrer_path {
+        let targets = graph.neighbours(referrer_path, Direction::Forward);
+        for name in targets.into_iter().filter_map(Object::name) {
+            if name == referrer_path {
                 continue;
             }
-            let Some(target) = ObjectPath::try_parse(&node.identifier) else {
+            let Some(target) = ObjectPath::try_parse(name) else {
                 continue;
             };
             if referrer.partition().can_see(target.partition()) {
                 continue;
             }
-            violations.insert(format!("{referrer_path} -> {}", node.identifier));
+            violations.insert(format!("{referrer_path} -> {name}"));
         }
     }
     Ok(Value::List(
@@ -252,22 +170,29 @@ pub(crate) fn extract_rule_refs(
     full_path: &str,
     root: &Rc<Root>,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let graph = root.graph();
-    let related = related_one_hop(&graph, full_path, Direction::Forward);
+    let kinds = ["ltm pool", "ltm persistence", "ltm data-group"];
+    let graph = graph_of(root, kinds.into_iter());
+    let related = graph.neighbours(full_path, Direction::Forward);
     let mut pools: BTreeSet<String> = BTreeSet::new();
     let mut persists: BTreeSet<String> = BTreeSet::new();
     let mut data_groups: BTreeSet<String> = BTreeSet::new();
-    for node in related {
-        if node.identifier == full_path {
+    for object in related {
+        let Some(name) = object.name().filter(|name| *name != full_path) else {
             continue;
-        }
-        if node.module == "ltm" && node.object_type == "pool" {
-            pools.insert(node.identifier.clone());
-        } else if node.module == "ltm" && node.object_type.starts_with("persistence") {
-            persists.insert(node.identifier.clone());
-        } else if node.object_type.starts_with("data-group") {
-            data_groups.insert(node.identifier.clone());
-        }
+        };
+        let Some((_, object_type)) = object.kind().as_str().split_once(' ') else {
+            continue;
+        };
+        let bucket = if object.kind().as_str() == "ltm pool" {
+            &mut pools
+        } else if object.kind().as_str().starts_with("ltm persistence") {
+            &mut persists
+        } else if object_type.starts_with("data-group") {
+            &mut data_groups
+        } else {
+            continue;
+        };
+        bucket.insert(name.to_owned());
     }
     (
         pools.into_iter().collect(),
@@ -281,14 +206,12 @@ pub(crate) fn extract_rule_refs(
 /// seed (`target` itself) is excluded.
 #[must_use]
 pub(crate) fn reverse_referrers(target: &str, root: &Rc<Root>) -> Vec<String> {
-    let graph = root.graph();
+    let graph = whole_graph(root);
     let mut out: Vec<String> = Vec::new();
-    for node in related_one_hop(&graph, target, Direction::Reverse) {
-        if node.identifier == target {
-            continue;
-        }
-        if !out.iter().any(|s| s == &node.identifier) {
-            out.push(node.identifier.clone());
+    let users = graph.neighbours(target, Direction::Reverse);
+    for name in users.into_iter().filter_map(Object::name) {
+        if name != target && !out.iter().any(|s| s == name) {
+            out.push(name.to_owned());
         }
     }
     out

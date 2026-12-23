@@ -3,12 +3,12 @@
 # Direction: both
 # Sources: file:///home/user/tcl-lsp/crates/f5q-cli/tests/fixtures/bigip.conf
 # Searches: 4 matched object(s)
-# Related: 22 object(s)
+# Related: 21 object(s)
 #   ltm_data_group_internal: 3
 #   ltm_monitor_http: 1
 #   ltm_node: 3
 #   ltm_persistence_cookie: 1
-#   ltm_pool: 3
+#   ltm_pool: 2
 #   ltm_profile_client_ssl: 1
 #   ltm_profile_http: 1
 #   ltm_profile_one_connect: 1
@@ -46,4 +46,3 @@
   [ltm_node] /Common/web1  (depth 2)
   [ltm_node] /Common/web2  (depth 2)
   [ltm_node] /Common/web3  (depth 2)
-  [ltm_pool] /Common/empty_pool  (depth 3)

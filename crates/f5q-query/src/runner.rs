@@ -29,9 +29,10 @@ use bigip_conf::parser::parse_bigip_conf;
 use crate::ast::Expr;
 use crate::edit_plan::{AppliedSource, apply};
 use crate::errors::QueryError;
-use crate::eval::{EvalContext, Root, evaluate_statement};
+use crate::eval::{EvalContext, Root, Touched, evaluate_statement};
 use crate::inputs::{InputSpec, parse_input};
 use crate::value::Value;
+use crate::view::listed_partition;
 
 /// Explicit, ambient-free configuration for a query run.
 ///
@@ -48,7 +49,7 @@ pub struct QueryOptions {
     /// are auto-derived from each URI's filename stem.
     pub names: HashMap<String, String>,
     /// Per-URI BIG-IP partition (`--partition PATH=PARTITION`). Defaults to
-    /// `Common` when a URI is absent.
+    /// the one that `tmsh list` output states, or `Common`.
     pub partitions: HashMap<String, String>,
     /// Structured side-inputs (`--input-{json,jsonl,csv,f5log}` / `--input
     /// KIND`). Each entry binds `$name` to a JSON-backed [`Root`] parsed from
@@ -76,6 +77,8 @@ pub struct QueryOptions {
     /// files, and two sources defining the same `(kind, full-path)` are
     /// refused. When `false` (the default) the query runs once per source.
     pub merge: bool,
+    /// Records the kinds that the query looks at. See [`Touched`].
+    pub touched: Option<Touched>,
 }
 
 impl std::fmt::Debug for QueryOptions {
@@ -89,6 +92,7 @@ impl std::fmt::Debug for QueryOptions {
             .field("ucs_cert_reader", &self.ucs_cert_reader.is_some())
             .field("files_reader", &self.files_reader.is_some())
             .field("merge", &self.merge)
+            .field("touched", &self.touched)
             .finish()
     }
 }
@@ -147,9 +151,16 @@ fn filename_stem(uri: &str) -> String {
 
 /// Build a BIG-IP root for *uri* / *source* using the per-URI partition.
 fn build_root(uri: &str, source: &str, opts: &QueryOptions) -> std::rc::Rc<Root> {
-    let partition = opts.partitions.get(uri).map_or("Common", String::as_str);
-    let config = parse_bigip_conf(source, partition);
-    Root::bigip(uri.to_owned(), source.to_owned(), config)
+    let partition = match opts.partitions.get(uri) {
+        Some(partition) => partition.clone(),
+        None => listed_partition(source).unwrap_or_else(|| "Common".to_owned()),
+    };
+    let config = parse_bigip_conf(source, &partition);
+    let mut root = Root::bigip(uri, source, config);
+    if let Some(root) = Rc::get_mut(&mut root) {
+        root.touched.clone_from(&opts.touched);
+    }
+    root
 }
 
 /// Parse every structured side-input into a JSON-backed [`Root`] keyed by

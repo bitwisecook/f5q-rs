@@ -343,7 +343,15 @@ pub enum Command {
     Query {
         /// The query expression. Use -f/--from-file to read it from a file.
         expression: Option<String>,
+        /// Configuration files or archives, `-` for stdin, or a device as
+        /// `rest://[USER@]HOST[:PORT]` or `tmsh://[USER@]HOST[:PORT]`.
         inputs: Vec<PathBuf>,
+        /// Allow a device certificate that the trust store cannot verify.
+        #[arg(long)]
+        insecure: bool,
+        /// Fail when the credentials of a device are missing.
+        #[arg(long)]
+        no_prompt: bool,
         /// Read the query expression from FILE (mutually exclusive with passing
         /// the expression as the first positional argument).
         #[arg(short = 'f', long = "from-file", value_name = "FILE")]

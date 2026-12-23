@@ -6,11 +6,10 @@
 
 use std::path::Path;
 
-use bigip_conf::graph::{GraphContext, build_bigip_object_graph};
 use bigip_conf::grep::{GrepArgs, GrepReport, compute_grep, report_to_json};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
-/// Build the reference graph from `inputs` (UCS-aware) and walk it from the
+/// Read `inputs` into one view (UCS-aware) and walk it from the
 /// objects matching `pattern`, emitting the text / JSON / tmsh report.
 // Args and bool flags mirror the verb's CLI options one-for-one; a struct would
 // just re-wrap the same one-shot parameters.
@@ -37,22 +36,12 @@ pub fn run_grep(
         .collect();
     let loaded =
         bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-
-    let sources: Vec<(String, String)> = loaded
-        .iter()
-        .map(|l| (l.uri.clone(), l.source.clone()))
-        .collect();
-    let configs: Vec<(String, &bigip_conf::parser::BigipConfig)> =
-        loaded.iter().map(|l| (l.uri.clone(), &l.config)).collect();
-    let source_uris: Vec<String> = sources.iter().map(|(uri, _)| uri.clone()).collect();
-
-    // The graph builder loads the iRules dialect.
-    let ctx = GraphContext::new();
-    let graph = build_bigip_object_graph(&sources, &configs, &ctx);
+    let view = super::object_view(&loaded);
+    let files = super::view_files(&loaded);
 
     let report = compute_grep(
-        &graph,
-        &source_uris,
+        &view,
+        &files,
         &GrepArgs {
             pattern,
             use_regex,

@@ -14,12 +14,41 @@
 //! The `<encoded-name>` for a full-path is `~Common~name` (slashes become
 //! tildes).
 
+use bigip_control::blocking::{Adaptor, Providers};
+use bigip_control::driver::rest::{RestDriver, rest_name};
+use bigip_control::transport::Connection;
+use bigip_control::{Call, ObjectRef, Read};
 use serde_json::Value;
 
 use super::auth::Credentials;
 use super::rest;
+use super::stanza::stanzas;
 
-pub use bigip_control::objects::{object_kind_names, object_to_scf_stanza};
+/// The object kinds of `pull` and `push`, sorted, with the kind of the catalogue.
+const OBJECT_KINDS: [(&str, &str); 7] = [
+    ("data-group-internal", "ltm data-group internal"),
+    ("monitor-http", "ltm monitor http"),
+    ("monitor-tcp", "ltm monitor tcp"),
+    ("node", "ltm node"),
+    ("pool", "ltm pool"),
+    ("rule", "ltm rule"),
+    ("virtual", "ltm virtual"),
+];
+
+/// The kind names alone, for clap's `value_parser`.
+#[must_use]
+pub fn object_kind_names() -> Vec<&'static str> {
+    OBJECT_KINDS.iter().map(|(name, _)| *name).collect()
+}
+
+/// The key of an object that the command line names.
+pub(in crate::commands) fn object_key(kind: &str, full_path: &str) -> Result<ObjectRef, String> {
+    OBJECT_KINDS
+        .iter()
+        .find(|(name, _)| *name == kind)
+        .map(|(_, kind)| ObjectRef::new(*kind, full_path))
+        .ok_or_else(|| format!("unsupported object kind '{kind}'"))
+}
 
 /// The PUT/POST endpoint a `--dry-run` would target, plus the human verb label.
 pub struct DryRunPlan {
@@ -49,6 +78,7 @@ pub fn dry_run_plan(payload: &Value, create: bool) -> DryRunPlan {
     }
 }
 
+/// GETs one object with its subcollections, as the device wrote it.
 pub fn pull_object(
     credentials: &Credentials,
     kind: &str,
@@ -56,22 +86,45 @@ pub fn pull_object(
     insecure: bool,
     timeout: f64,
 ) -> Result<Value, String> {
-    let appliance =
-        rest::appliance(credentials, insecure, timeout).map_err(|error| error.to_string())?;
-    appliance.pull_object(kind, full_path)
+    let key = object_key(kind, full_path)?;
+    let path = format!(
+        "/mgmt/tm/{}/{}?expandSubcollections=true",
+        key.kind.path(),
+        rest_name(full_path)
+    );
+    let object = rest::driver(credentials, insecure, timeout)?
+        .get(&Call::new(), &path)
+        .map_err(|problem| rest::describe(&problem))?;
+    if object.get("fullPath").and_then(Value::as_str) != Some(full_path) {
+        return Err(format!("the reply for {full_path} is not that object"));
+    }
+    Ok(object)
 }
 
-pub fn push_object(
+/// Reads one object through the adaptor, as configuration text.
+pub fn pull_text(
     credentials: &Credentials,
     kind: &str,
-    payload: &Value,
-    create: bool,
+    full_path: &str,
     insecure: bool,
     timeout: f64,
-) -> Result<Value, String> {
-    let appliance =
-        rest::appliance(credentials, insecure, timeout).map_err(|error| error.to_string())?;
-    appliance.push_object(kind, payload, create)
+) -> Result<String, String> {
+    let key = object_key(kind, full_path)?;
+    let exchange = rest::exchange(credentials, insecure, timeout)?;
+    let drivers = RestDriver::new(Connection::exchange(exchange));
+    let host = credentials.host.as_str();
+    let view = Adaptor::open([(host, drivers)], Providers::in_memory())
+        .and_then(|adaptor| adaptor.device(host))
+        .and_then(|device| device.load(&Call::new(), Read::key(key.clone())))
+        .map_err(|error| rest::describe(error.problem()))?;
+    if view.get(&key).is_none() {
+        return Err(format!("{key} was not found"));
+    }
+    let read = stanzas(&view);
+    for field in &read.left_out {
+        eprintln!("warning: {field} is not in the text, use --json");
+    }
+    Ok(read.text)
 }
 
 /// Parse a JSON payload, reproducing the

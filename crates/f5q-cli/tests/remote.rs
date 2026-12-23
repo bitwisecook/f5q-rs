@@ -228,7 +228,7 @@ fn ssh_transport_connection_refused() {
     assert_eq!(code, 2);
     assert!(out.is_empty(), "stdout empty on ssh failure");
     assert!(
-        err.starts_with("error: fetch failed: ssh connect to 127.0.0.1"),
+        err.starts_with("error: fetch failed: SSH failed: "),
         "stderr: {err}"
     );
 }

@@ -30,14 +30,12 @@
         "name": "east",
         "listener": {
           "authority": "east",
-          "partition": "Common",
-          "kind": "virtual",
+          "kind": "ltm/virtual",
           "name": "/Common/checkout"
         },
         "dns_member": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "dns_server_virtual",
+          "kind": "gtm/server/virtual-servers",
           "name": "/Common/checkout-east"
         }
       },
@@ -45,30 +43,26 @@
         "name": "west",
         "listener": {
           "authority": "west",
-          "partition": "Common",
-          "kind": "virtual",
+          "kind": "ltm/virtual",
           "name": "/Common/checkout"
         },
         "dns_member": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "dns_server_virtual",
+          "kind": "gtm/server/virtual-servers",
           "name": "/Common/checkout-west"
         }
       }
     ],
     "publication": {
       "authority": "dns",
-      "partition": "Common",
-      "kind": "wide_ip",
+      "kind": "gtm/wideip/a",
       "name": "/Common/checkout.example.net"
     },
     "objects": [
       {
         "id": {
           "authority": "east",
-          "partition": "Common",
-          "kind": "pool",
+          "kind": "ltm/pool",
           "name": "/Common/checkout-backend"
         },
         "desired": {
@@ -81,8 +75,7 @@
       {
         "id": {
           "authority": "east",
-          "partition": "Common",
-          "kind": "virtual",
+          "kind": "ltm/virtual",
           "name": "/Common/checkout"
         },
         "desired": {
@@ -91,14 +84,12 @@
         "requires": [
           {
             "authority": "east",
-            "partition": "Common",
-            "kind": "pool",
+            "kind": "ltm/pool",
             "name": "/Common/checkout-backend"
           },
           {
             "authority": "east",
-            "partition": "Common",
-            "kind": "pool",
+            "kind": "ltm/pool",
             "name": "/Common/checkout-green"
           }
         ]
@@ -106,8 +97,7 @@
       {
         "id": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "dns_server_virtual",
+          "kind": "gtm/server/virtual-servers",
           "name": "/Common/checkout-east"
         },
         "desired": {
@@ -116,8 +106,7 @@
         "requires": [
           {
             "authority": "east",
-            "partition": "Common",
-            "kind": "virtual",
+            "kind": "ltm/virtual",
             "name": "/Common/checkout"
           }
         ]
@@ -125,8 +114,7 @@
       {
         "id": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "dns_pool",
+          "kind": "gtm/pool/a",
           "name": "/Common/checkout-a"
         },
         "desired": {
@@ -135,14 +123,12 @@
         "requires": [
           {
             "authority": "dns",
-            "partition": "Common",
-            "kind": "dns_server_virtual",
+            "kind": "gtm/server/virtual-servers",
             "name": "/Common/checkout-east"
           },
           {
             "authority": "dns",
-            "partition": "Common",
-            "kind": "dns_server_virtual",
+            "kind": "gtm/server/virtual-servers",
             "name": "/Common/checkout-west"
           }
         ]
@@ -150,8 +136,7 @@
       {
         "id": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "wide_ip",
+          "kind": "gtm/wideip/a",
           "name": "/Common/checkout.example.net"
         },
         "desired": {
@@ -160,8 +145,7 @@
         "requires": [
           {
             "authority": "dns",
-            "partition": "Common",
-            "kind": "dns_pool",
+            "kind": "gtm/pool/a",
             "name": "/Common/checkout-a"
           }
         ]
@@ -169,8 +153,7 @@
       {
         "id": {
           "authority": "east",
-          "partition": "Common",
-          "kind": "pool",
+          "kind": "ltm/pool",
           "name": "/Common/checkout-green"
         },
         "desired": {
@@ -186,8 +169,7 @@
       {
         "id": {
           "authority": "west",
-          "partition": "Common",
-          "kind": "pool",
+          "kind": "ltm/pool",
           "name": "/Common/checkout-backend"
         },
         "desired": {
@@ -200,8 +182,7 @@
       {
         "id": {
           "authority": "west",
-          "partition": "Common",
-          "kind": "virtual",
+          "kind": "ltm/virtual",
           "name": "/Common/checkout"
         },
         "desired": {
@@ -210,14 +191,12 @@
         "requires": [
           {
             "authority": "west",
-            "partition": "Common",
-            "kind": "pool",
+            "kind": "ltm/pool",
             "name": "/Common/checkout-backend"
           },
           {
             "authority": "west",
-            "partition": "Common",
-            "kind": "pool",
+            "kind": "ltm/pool",
             "name": "/Common/checkout-green"
           }
         ]
@@ -225,8 +204,7 @@
       {
         "id": {
           "authority": "dns",
-          "partition": "Common",
-          "kind": "dns_server_virtual",
+          "kind": "gtm/server/virtual-servers",
           "name": "/Common/checkout-west"
         },
         "desired": {
@@ -235,8 +213,7 @@
         "requires": [
           {
             "authority": "west",
-            "partition": "Common",
-            "kind": "virtual",
+            "kind": "ltm/virtual",
             "name": "/Common/checkout"
           }
         ]
@@ -244,8 +221,7 @@
       {
         "id": {
           "authority": "west",
-          "partition": "Common",
-          "kind": "pool",
+          "kind": "ltm/pool",
           "name": "/Common/checkout-green"
         },
         "desired": {
@@ -266,40 +242,34 @@
     "east": {
       "listener": {
         "authority": "east",
-        "partition": "Common",
-        "kind": "virtual",
+        "kind": "ltm/virtual",
         "name": "/Common/checkout"
       },
       "blue": {
         "authority": "east",
-        "partition": "Common",
-        "kind": "pool",
+        "kind": "ltm/pool",
         "name": "/Common/checkout-backend"
       },
       "green": {
         "authority": "east",
-        "partition": "Common",
-        "kind": "pool",
+        "kind": "ltm/pool",
         "name": "/Common/checkout-green"
       }
     },
     "west": {
       "listener": {
         "authority": "west",
-        "partition": "Common",
-        "kind": "virtual",
+        "kind": "ltm/virtual",
         "name": "/Common/checkout"
       },
       "blue": {
         "authority": "west",
-        "partition": "Common",
-        "kind": "pool",
+        "kind": "ltm/pool",
         "name": "/Common/checkout-backend"
       },
       "green": {
         "authority": "west",
-        "partition": "Common",
-        "kind": "pool",
+        "kind": "ltm/pool",
         "name": "/Common/checkout-green"
       }
     }

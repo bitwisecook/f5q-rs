@@ -45,6 +45,7 @@ use bigip_conf::input::{read_path, resolve_passphrase};
 use f5q_query::value::Value;
 use f5q_query::{QueryError, QueryOptions, QueryResult, output, run_query};
 
+use super::live::{self, Live};
 use crate::cli::FormatArgs;
 
 use tcl_cli_support::difflib;
@@ -653,6 +654,11 @@ pub struct QueryFlags {
 /// The live-probe flags (`--enable-probes` / `--ca-bundle`). Threaded
 /// into the runner's [`EvalContext`] so the network builtins can gate on the
 /// `--enable-probes` opt-in and the TLS-aware probes can pick up a CA bundle.
+pub struct ConnectionArgs {
+    pub insecure: bool,
+    pub no_prompt: bool,
+}
+
 pub struct ProbeArgs {
     pub enable_probes: bool,
     pub ca_bundle: Option<String>,
@@ -683,6 +689,7 @@ pub fn run_query_verb(
     flags: QueryFlags,
     format: &FormatArgs,
     probes: &ProbeArgs,
+    connection: &ConnectionArgs,
 ) -> anyhow::Result<u8> {
     // Validate up-front, in a fixed order with fixed messages.
     let Some(expression) = expression else {
@@ -750,6 +757,7 @@ pub fn run_query_verb(
     // source order. Reject duplicate URIs.
     let opts = crate::cli::PassphraseArgs::default().to_options();
     let mut sources: Vec<(String, String)> = Vec::with_capacity(path_strs.len());
+    let mut devices: BTreeMap<String, Live> = BTreeMap::new();
     let mut path_for_uri: Vec<(String, String)> = Vec::new();
     for path_str in &path_strs {
         // `--in-place` rewriting a UCS archive would mean repacking the
@@ -765,6 +773,22 @@ pub fn run_query_verb(
         // decoded, raise instead of silently swapping it for U+FFFD —
         // otherwise the read…rewrite…write round-trip would permanently
         // overwrite the unreadable bytes.
+        if live::is_live(path_str) {
+            if flags.in_place {
+                eprintln!("error: {READ_ONLY}");
+                return Ok(2);
+            }
+            if devices.contains_key(path_str) {
+                eprintln!("error: duplicate input {path_str}");
+                return Ok(2);
+            }
+            let device = Live::open(path_str, connection.insecure, connection.no_prompt)
+                .map_err(anyhow::Error::msg)?;
+            devices.insert(path_str.clone(), device);
+            path_for_uri.push((path_str.clone(), path_str.clone()));
+            sources.push((path_str.clone(), String::new()));
+            continue;
+        }
         let (uri, src) = match read_path(path_str, flags.in_place, &opts) {
             Ok(pair) => pair,
             Err(e) => {
@@ -862,9 +886,10 @@ pub fn run_query_verb(
         // inject a reader over the same passphrase resolution.
         files_reader: Some(make_files_reader()),
         merge: flags.merge,
+        touched: (!devices.is_empty()).then(Default::default),
     };
 
-    let result = match run_query(expression, &sources, &query_opts) {
+    let result = match query_devices(expression, &mut sources, &query_opts, &mut devices) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
@@ -873,10 +898,50 @@ pub fn run_query_verb(
     };
 
     if result.has_mutation {
+        if !devices.is_empty() {
+            eprintln!("error: {READ_ONLY}");
+            return Ok(2);
+        }
         return emit_mutation(&result, &path_for_uri, flags, format);
     }
 
     emit_values(&result, n_sources, mode, render_opts, flags.strict)
+}
+
+const READ_ONLY: &str = "a query cannot change a device, and rest:// or tmsh:// is one";
+
+/// Runs the query, and reads each kind that it looks at from the devices until
+/// it looks at no other. A run without all of its kinds can fail, so only the
+/// last run counts.
+fn query_devices(
+    expression: &str,
+    sources: &mut [(String, String)],
+    options: &QueryOptions,
+    devices: &mut BTreeMap<String, Live>,
+) -> Result<QueryResult, String> {
+    let every = f5q_query::projection::kinds().count();
+    loop {
+        let result = run_query(expression, sources, options);
+        let mut more = false;
+        let touched = options.touched.as_ref().map(|touched| touched.take());
+        let touched = touched.unwrap_or_default();
+        for (uri, kind) in &touched {
+            let Some(device) = devices.get_mut(uri).filter(|device| !device.has(kind)) else {
+                continue;
+            };
+            let kinds = touched.iter().filter(|(other, _)| other == uri).count();
+            device.load(kind, kinds == every)?;
+            more = true;
+        }
+        if !more {
+            return result.map_err(|error| error.to_string());
+        }
+        for (uri, text) in sources.iter_mut() {
+            if let Some(device) = devices.get(uri) {
+                *text = device.text();
+            }
+        }
+    }
 }
 
 /// Emit the result of a mutating query.

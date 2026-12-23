@@ -8,10 +8,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use bigip_conf::cleanup::{compute_cleanup, report_to_json};
-use bigip_conf::graph::{GraphContext, build_bigip_object_graph};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
-/// Build the reference graph from `inputs` (UCS-aware) and emit a cleanup script
+/// Read `inputs` into one view (UCS-aware) and emit a cleanup script
 /// (or JSON report). `--keep` entries ending in `/` are partition prefixes;
 /// `/Common/` is kept implicitly unless `no_keep_common`.
 pub fn run_cleanup(
@@ -29,13 +28,8 @@ pub fn run_cleanup(
         .collect();
     let loaded =
         bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-
-    let sources: Vec<(String, String)> = loaded
-        .iter()
-        .map(|l| (l.uri.clone(), l.source.clone()))
-        .collect();
-    let configs: Vec<(String, &bigip_conf::parser::BigipConfig)> =
-        loaded.iter().map(|l| (l.uri.clone(), &l.config)).collect();
+    let view = super::object_view(&loaded);
+    let files = super::view_files(&loaded);
 
     // Split --keep into exact paths and partition prefixes (trailing '/').
     let mut keep_paths: HashSet<String> = HashSet::new();
@@ -51,11 +45,7 @@ pub fn run_cleanup(
         keep_partitions.push("/Common/".to_owned());
     }
 
-    let ctx = GraphContext::new();
-    let graph = build_bigip_object_graph(&sources, &configs, &ctx);
-    let mut source_uris: Vec<String> = sources.iter().map(|(u, _)| u.clone()).collect();
-    source_uris.sort();
-    let report = compute_cleanup(&graph, &source_uris, &keep_paths, &keep_partitions);
+    let report = compute_cleanup(&view, &files, &keep_paths, &keep_partitions);
 
     let mut rendered = if json {
         report_to_json(&report)

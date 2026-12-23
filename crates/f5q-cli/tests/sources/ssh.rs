@@ -9,39 +9,59 @@
     reason = "the handler traits are asynchronous"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use russh::keys::PrivateKey;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Server as _, Session};
-use russh::{Channel, ChannelId, Error};
+use russh::{Channel, ChannelId, Error, Preferred, kex};
 use russh_sftp::protocol::{
-    Data, FileAttributes, Handle, OpenFlags, SftpHandle, SftpString, Status, StatusCode, Version,
+    Attrs, Data, FileAttributes, Handle, OpenFlags, SftpHandle, SftpString, Status, StatusCode,
+    Version,
 };
 use tokio::net::TcpListener;
 
-use super::{PASSWORD, USER, checkout_ucs, tmsh_list};
+use super::{PASSWORD, USER, checkout_ucs, shell};
 
 type Log = Arc<Mutex<Vec<String>>>;
+
+/// The files that `tmsh save` left on the device.
+type Saved = Arc<Mutex<BTreeSet<String>>>;
 
 pub struct Endpoint {
     pub port: u16,
     commands: Log,
+    saved: Saved,
 }
 
 impl Endpoint {
     /// Serve until the test process ends.
     pub fn start() -> Self {
+        Self::start_with(Preferred::DEFAULT)
+    }
+
+    /// Offers the key exchanges of a BIG-IP in FIPS mode, and no other.
+    pub fn start_fips() -> Self {
+        Self::start_with(Preferred {
+            kex: vec![kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384].into(),
+            ..Preferred::DEFAULT
+        })
+    }
+
+    fn start_with(preferred: Preferred) -> Self {
         let commands = Log::default();
+        let saved = Saved::default();
         let mut server = Server {
             commands: Arc::clone(&commands),
+            saved: Arc::clone(&saved),
         };
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let config = Arc::new(server::Config {
                 keys: vec![PrivateKey::from(Ed25519Keypair::from_seed(&[7; 32]))],
+                preferred,
                 ..server::Config::default()
             });
             tokio::runtime::Builder::new_current_thread()
@@ -57,7 +77,12 @@ impl Endpoint {
         Self {
             port: receive.recv().unwrap(),
             commands,
+            saved,
         }
+    }
+
+    pub fn saved(&self) -> Vec<String> {
+        self.saved.lock().unwrap().iter().cloned().collect()
     }
 
     pub fn commands(&self) -> Vec<String> {
@@ -67,6 +92,7 @@ impl Endpoint {
 
 struct Server {
     commands: Log,
+    saved: Saved,
 }
 
 impl server::Server for Server {
@@ -75,6 +101,7 @@ impl server::Server for Server {
     fn new_client(&mut self, _: Option<SocketAddr>) -> Client {
         Client {
             commands: Arc::clone(&self.commands),
+            saved: Arc::clone(&self.saved),
             channels: HashMap::new(),
         }
     }
@@ -82,17 +109,23 @@ impl server::Server for Server {
 
 struct Client {
     commands: Log,
+    saved: Saved,
     channels: HashMap<ChannelId, Channel<Msg>>,
 }
 
 /// The reply to one command: `tmsh save` prints a notice, `tmsh list` text.
-fn run(command: &str) -> Result<String, String> {
-    if command.starts_with("tmsh save sys config file ") {
+fn run(command: &str, saved: &Saved) -> Result<String, String> {
+    let save = |path: String| saved.lock().unwrap().insert(path);
+    if let Some(rest) = command.strip_prefix("tmsh save sys config file ") {
+        let name = rest.split(' ').next().unwrap();
+        save(format!("/var/local/scf/{name}.scf"));
+        save(format!("/var/local/scf/{name}.scf.tar"));
         Ok("Saving running configuration...\n".to_owned())
-    } else if command.starts_with("tmsh save sys ucs ") {
+    } else if let Some(name) = command.strip_prefix("tmsh save sys ucs ") {
+        save(format!("/var/local/ucs/{name}.ucs"));
         Ok("Saving active configuration...\n".to_owned())
     } else {
-        tmsh_list(command)
+        shell(command)
     }
 }
 
@@ -129,7 +162,7 @@ impl server::Handler for Client {
     ) -> Result<(), Error> {
         let command = String::from_utf8_lossy(command).into_owned();
         session.channel_success(channel)?;
-        match run(&command) {
+        match run(&command, &self.saved) {
             Ok(output) => {
                 session.data(channel, output)?;
                 session.exit_status_request(channel, 0)?;
@@ -153,14 +186,18 @@ impl server::Handler for Client {
         assert_eq!(name, "sftp");
         let stream = self.channels.remove(&channel).unwrap().into_stream();
         session.channel_success(channel)?;
-        russh_sftp::server::run(stream, Files::default()).await;
+        let files = Files {
+            saved: Arc::clone(&self.saved),
+            open: Vec::new(),
+        };
+        russh_sftp::server::run(stream, files).await;
         Ok(())
     }
 }
 
-/// Serves the artefact that the preceding `tmsh save` would have written.
-#[derive(Default)]
+/// Serves the artefacts that `tmsh save` wrote.
 struct Files {
+    saved: Saved,
     open: Vec<u8>,
 }
 
@@ -175,6 +212,23 @@ impl russh_sftp::server::Handler for Files {
         Ok(Version::new())
     }
 
+    async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, StatusCode> {
+        if !self.saved.lock().unwrap().contains(&path) {
+            return Err(StatusCode::NoSuchFile);
+        }
+        Ok(Attrs {
+            id,
+            attrs: FileAttributes::default(),
+        })
+    }
+
+    async fn remove(&mut self, id: u32, path: SftpString) -> Result<Status, StatusCode> {
+        if !self.saved.lock().unwrap().remove(&path) {
+            return Err(StatusCode::NoSuchFile);
+        }
+        Ok(done(id))
+    }
+
     async fn open(
         &mut self,
         id: u32,
@@ -182,6 +236,9 @@ impl russh_sftp::server::Handler for Files {
         _: OpenFlags,
         _: FileAttributes,
     ) -> Result<Handle, StatusCode> {
+        if !self.saved.lock().unwrap().contains(&path) {
+            return Err(StatusCode::NoSuchFile);
+        }
         self.open = if path.starts_with("/var/local/scf/") {
             super::CHECKOUT.as_bytes().to_vec()
         } else if path.starts_with("/var/local/ucs/") {
@@ -214,11 +271,15 @@ impl russh_sftp::server::Handler for Files {
     }
 
     async fn close(&mut self, id: u32, _: SftpHandle) -> Result<Status, StatusCode> {
-        Ok(Status {
-            id,
-            status_code: StatusCode::Ok,
-            error_message: String::new(),
-            language_tag: String::new(),
-        })
+        Ok(done(id))
+    }
+}
+
+fn done(id: u32) -> Status {
+    Status {
+        id,
+        status_code: StatusCode::Ok,
+        error_message: String::new(),
+        language_tag: String::new(),
     }
 }

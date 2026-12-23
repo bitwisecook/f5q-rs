@@ -14,6 +14,9 @@ authors.workspace = true
 
 [dependencies]
 bigip-conf = { workspace = true }
+# The object views of the adaptor, and the reader that makes one from text.
+bigip-conf-tree = { workspace = true }
+bigip-object = { workspace = true }
 # The shared native-stack safety-net primitive — see
 # `value.rs`'s `MAX_VALUE_WALK_DEPTH`. Dependency-free leaf crate, so it
 # stays wasm-safe for the report/console build too.

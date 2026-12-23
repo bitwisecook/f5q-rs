@@ -13,7 +13,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{Value, json};
 
-use super::{PASSWORD, USER, tmsh_list};
+use super::{PASSWORD, USER, shell};
 
 pub struct Endpoint {
     pub port: u16,
@@ -114,43 +114,63 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
     if request == "POST /mgmt/tm/util/bash" {
         return bash(body);
     }
-    let object = request
-        .strip_prefix("GET /mgmt/tm/")
-        .and_then(|path| path.rsplit_once('/'))
-        .and_then(|(collection, name)| {
-            let path = name.replace('~', "/");
-            collections[collection]
-                .as_array()?
-                .iter()
-                .find(|object| object["fullPath"] == path.as_str())
-        });
-    let Some(object) = object else {
-        return failure(404, "01020036:3: The requested object was not found.");
+    let Some(path) = request.strip_prefix("GET /mgmt/tm/") else {
+        return failure(400, "Fixture: not a request that it answers.");
     };
-    // The recording has expanded subcollections. A request that does not ask
-    // for `expandSubcollections` gets only their links.
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let expand = query.contains("expandSubcollections=true");
+    if let Some(items) = collections[path].as_array() {
+        let words = path.replace('/', ":");
+        let last = path.rsplit('/').next().unwrap();
+        let items: Vec<_> = items.iter().map(|item| reply(item, expand)).collect();
+        return (
+            200,
+            json!({ "kind": format!("tm:{words}:{last}collectionstate"), "items": items }),
+        );
+    }
+    if path == "sys/dns" {
+        let reply = json!({ "kind": "tm:sys:dns:dnsstate", "nameServers": ["192.0.2.53"] });
+        return (200, reply);
+    }
+    let object = path.rsplit_once('/').and_then(|(collection, name)| {
+        let path = name.replace('~', "/");
+        collections[collection]
+            .as_array()?
+            .iter()
+            .find(|object| object["fullPath"] == path.as_str())
+    });
+    match object {
+        Some(object) => (200, reply(object, expand)),
+        None => failure(404, "01020036:3: The requested object was not found."),
+    }
+}
+
+/// The recording has expanded subcollections. A request that does not ask for
+/// them gets only their links.
+fn reply(object: &Value, expand: bool) -> Value {
     let mut object = object.clone();
     for value in object.as_object_mut().unwrap().values_mut() {
-        if value.get("isSubcollection") == Some(&Value::Bool(true)) {
+        if !expand && value.get("isSubcollection") == Some(&Value::Bool(true)) {
             value.as_object_mut().unwrap().remove("items");
         }
     }
-    (200, object)
+    object
 }
 
-/// Shell over REST. The client wraps one `tmsh list` in a status trailer.
+/// Shell over REST. The client puts the status after the output.
 fn bash(body: &[u8]) -> (u16, Value) {
     let request: Value = serde_json::from_slice(body).unwrap();
     let arguments = request["utilCmdArgs"].as_str().unwrap();
-    let (command, rest) = arguments
-        .strip_prefix("-c \"if ")
-        .and_then(|rest| rest.split_once(" 2>&1; then printf '\\n"))
-        .expect("wrapped tmsh command");
-    let trailer = rest.split_once("ok\\n'").expect("status trailer").0;
-    let result = match tmsh_list(command) {
-        Ok(output) => format!("{output}\n{trailer}ok\n"),
-        Err(message) => format!("{message}\n{trailer}failed\n"),
+    let command = arguments
+        .strip_prefix("-c \"( ")
+        .and_then(|rest| rest.split_once(" ) 2>&1; "))
+        .expect("wrapped tmsh command")
+        .0;
+    let (output, status) = match shell(command) {
+        Ok(output) => (output, 0),
+        Err(message) => (message + "\n", 1),
     };
+    let result = format!("{output}\n__bigip_shell_status={status}\n");
     (
         200,
         json!({

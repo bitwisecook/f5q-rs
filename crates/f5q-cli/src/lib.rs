@@ -425,10 +425,10 @@ fn dispatch(command: &Command) -> anyhow::Result<u8> {
             password,
             port,
             no_prompt,
-            insecure,
+            insecure: _,
             create,
             dry_run,
-            timeout,
+            timeout: _,
         } => Ok(commands::push::run_push(&commands::push::PushArgs {
             kind,
             payload,
@@ -437,10 +437,8 @@ fn dispatch(command: &Command) -> anyhow::Result<u8> {
             password: password.as_deref(),
             port: *port,
             no_prompt: *no_prompt,
-            insecure: *insecure,
             create: *create,
             dry_run: *dry_run,
-            timeout: *timeout,
         })),
         Command::Pull {
             kind,
@@ -596,6 +594,28 @@ fn dispatch_query_help(command: &Command) -> Option<u8> {
     None
 }
 
+/// Resolves the query expression, honouring `-f/--from-file`. When
+/// `--from-file` is set, the positional `expression` is actually the first
+/// input file (the positional slot is filled before `inputs`), so it is
+/// promoted into `inputs`.
+#[cfg(feature = "cli")]
+fn query_expression(
+    expression: Option<&str>,
+    from_file: Option<&str>,
+    inputs: &mut Vec<std::path::PathBuf>,
+) -> Option<String> {
+    let Some(from_file) = from_file else {
+        return expression.map(str::to_owned);
+    };
+    if let Some(first) = expression {
+        inputs.insert(0, first.into());
+    }
+    // After a read error the verb prints the "no query expression" message.
+    std::fs::read_to_string(from_file)
+        .inspect_err(|error| eprintln!("error: {error}"))
+        .ok()
+}
+
 #[cfg(feature = "cli")]
 fn dispatch_query(command: &Command) -> anyhow::Result<u8> {
     let Command::Query {
@@ -619,6 +639,8 @@ fn dispatch_query(command: &Command) -> anyhow::Result<u8> {
         table,
         table_lineart,
         strict,
+        insecure,
+        no_prompt,
         enable_probes,
         ca_bundle,
         render_name,
@@ -635,27 +657,9 @@ fn dispatch_query(command: &Command) -> anyhow::Result<u8> {
         return Ok(code);
     }
 
-    // Resolve the query expression, honouring `-f/--from-file`. When
-    // `--from-file` is set, the positional `expression` is actually the first
-    // input file (the positional slot is filled before `inputs`), so promote
-    // it into `inputs`.
     let mut inputs = inputs.clone();
-    let resolved_expression: Option<String> = if let Some(from_file) = from_file {
-        if let Some(expr) = expression {
-            inputs.insert(0, std::path::PathBuf::from(expr));
-        }
-        match std::fs::read_to_string(from_file) {
-            Ok(text) => Some(text),
-            Err(e) => {
-                // Print the read error, then fall through with `None` so the
-                // verb prints the "no query expression" message.
-                eprintln!("error: {e}");
-                None
-            }
-        }
-    } else {
-        expression.clone()
-    };
+    let resolved_expression =
+        query_expression(expression.as_deref(), from_file.as_deref(), &mut inputs);
 
     // `--render NAME` re-uses the same output dispatch path as the built-in
     // modes: `output::render` falls through to the renderer registry on an
@@ -712,6 +716,10 @@ fn dispatch_query(command: &Command) -> anyhow::Result<u8> {
         &commands::query::ProbeArgs {
             enable_probes: *enable_probes,
             ca_bundle: ca_bundle.clone(),
+        },
+        &commands::query::ConnectionArgs {
+            insecure: *insecure,
+            no_prompt: *no_prompt,
         },
     )
 }

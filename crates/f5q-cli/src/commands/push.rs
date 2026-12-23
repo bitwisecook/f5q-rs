@@ -4,14 +4,14 @@
 //! `f5 push` — send one object to a live device via iControl REST.
 //!
 //! The `--dry-run` surface (request summary on stderr + the 2-space-indented
-//! JSON body on stdout) is emitted *before* any credential resolution; the
-//! live PUT/POST is implemented but exercised only against a live device.
+//! JSON body on stdout) is emitted *before* any credential resolution. A live
+//! write is refused before it connects.
 
 use serde_json::Value;
 
 use super::remote::auth::{ResolveOptions, resolve_credentials};
 use super::remote::json_compat::dumps_indent2;
-use super::remote::object_io::{self, dry_run_plan, parse_payload};
+use super::remote::object_io::{dry_run_plan, parse_payload};
 use super::remote::os_error_string;
 
 /// Parameters for [`run_push`].
@@ -25,10 +25,8 @@ pub struct PushArgs<'a> {
     pub password: Option<&'a str>,
     pub port: Option<u16>,
     pub no_prompt: bool,
-    pub insecure: bool,
     pub create: bool,
     pub dry_run: bool,
-    pub timeout: f64,
 }
 
 /// Run `f5 push`, returning the process exit code (0 success / 2 error). All
@@ -73,7 +71,7 @@ pub fn run_push(args: &PushArgs) -> u8 {
         return 0;
     }
 
-    let creds = match resolve_credentials(&ResolveOptions {
+    if let Err(e) = resolve_credentials(&ResolveOptions {
         host: args.host,
         user: args.user,
         password: args.password,
@@ -81,28 +79,11 @@ pub fn run_push(args: &PushArgs) -> u8 {
         ssh_port: None,
         interactive: !args.no_prompt,
     }) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return 2;
-        }
-    };
-
-    match object_io::push_object(
-        &creds,
-        args.kind,
-        &payload,
-        args.create,
-        args.insecure,
-        args.timeout,
-    ) {
-        Ok(result) => {
-            println!("{}", dumps_indent2(&result));
-            0
-        }
-        Err(e) => {
-            eprintln!("error: push failed: {e}");
-            2
-        }
+        eprintln!("error: {e}");
+        return 2;
     }
+
+    // A live write needs a journalled transaction, which a raw payload does not give.
+    eprintln!("error: push failed: live iControl REST mutation is disabled");
+    2
 }

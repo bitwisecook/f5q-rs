@@ -25,6 +25,9 @@ anyhow = { version = "1", optional = true }
 tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 bigip-conf = { workspace = true, features = ["archive-input"] }
 bigip-archive = { workspace = true }
+bigip-object = { workspace = true, optional = true }
+bigip-conf-tree = { workspace = true, optional = true }
+bigip-adaptor = { workspace = true, features = ["ssh"], optional = true }
 bigip-control = { workspace = true, features = ["ssh"], optional = true }
 bigip-control-protocol = { workspace = true, optional = true }
 f5q-query = { path = "../f5q-query", optional = true }
@@ -61,6 +64,9 @@ cli = [
     "dep:clap",
     "dep:clap_complete",
     "dep:anyhow",
+    "dep:bigip-adaptor",
+    "dep:bigip-object",
+    "dep:bigip-conf-tree",
     "dep:bigip-control",
     "dep:bigip-control-protocol",
     "dep:f5q-query",

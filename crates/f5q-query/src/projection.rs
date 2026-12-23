@@ -26,6 +26,7 @@
 //! `rule_refs_value`.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use bigip_conf::model::BigipDataGroup;
@@ -47,7 +48,7 @@ use bigip_conf::model::{
     BigipSysSnmpProcessMonitor, BigipSysSnmpTrap, BigipSysSnmpUser, BigipVirtualAddress,
     BigipVirtualServer, DataGroupType, ModelObject, ProfileType,
 };
-use bigip_conf::parser::Placed;
+use bigip_conf::parser::{Placed, parse_bigip_conf};
 use bigip_conf::value::{BigipList, ListItemValue, MonitorExpression};
 use bigip_conf::value::{FirewallEndpoint, FirewallRule};
 use indexmap::IndexMap;
@@ -299,6 +300,38 @@ fn module_kinds(module: &str) -> impl Iterator<Item = (&'static str, &'static st
     })
 }
 
+/// Every projected kind. One such as `ltm monitor` stands for a family.
+pub fn kinds() -> impl Iterator<Item = &'static str> + Clone {
+    KINDS.iter().map(|(kind, _)| *kind)
+}
+
+/// The fields that a query can name on an object of a tmsh kind, such as
+/// `ltm monitor http`, and whether the value is a list. Empty for a kind
+/// without a projection.
+#[must_use]
+pub fn fields_of(kind: &str) -> Rc<BTreeMap<String, bool>> {
+    thread_local! {
+        static FIELDS: RefCell<HashMap<String, Rc<BTreeMap<String, bool>>>> = RefCell::default();
+    }
+    if let Some(known) = FIELDS.with_borrow(|fields| fields.get(kind).cloned()) {
+        return known;
+    }
+    let text = format!("{kind} /Common/x {{ }}\n{kind} {{ }}\n");
+    let config = parse_bigip_conf(&text, "Common");
+    let root = Root::bigip("", text, config);
+    let fields: BTreeMap<String, bool> = root
+        .config
+        .objects
+        .iter()
+        .filter_map(|placed| Some((placed_kind(placed)?, placed)))
+        .flat_map(|(kind, placed)| project_fields(kind, &placed.object, &root))
+        .map(|(name, value)| (name, matches!(value, Value::List(_))))
+        .collect();
+    let fields = Rc::new(fields);
+    FIELDS.with_borrow_mut(|known| known.insert(kind.to_owned(), Rc::clone(&fields)));
+    fields
+}
+
 /// Every projected kind as `(tmsh_kind, label)`, for the docs gate that holds
 /// `--help-dsl`'s MODULES section to this table.
 #[cfg(test)]
@@ -354,6 +387,7 @@ fn build_entries(container: &Container) -> IndexMap<String, Value> {
     if !is_object_kind_alias(kind) {
         return IndexMap::new();
     }
+    root.touch([kind]);
     let mut out = IndexMap::new();
     for placed in &root.config.objects {
         if placed_kind(placed) != Some(kind) {
@@ -2457,6 +2491,26 @@ pub fn resolve_pathref(reference: &PathRef, root: &Rc<Root>) -> Option<Rc<Object
     if reference.full_path.is_empty() {
         return None;
     }
+    if let Some(found) = resolve_recorded(reference, root) {
+        return Some(found);
+    }
+    // tmsh writes a name in its current folder without the folder. Some
+    // objects, such as an interface, never have one.
+    if reference.full_path.starts_with('/') {
+        return None;
+    }
+    let partition = match root.config.default_partition.as_str() {
+        "" => "Common",
+        partition => partition.trim_matches('/'),
+    };
+    let full_path = format!("/{partition}/{}", reference.full_path);
+    resolve_recorded(
+        &PathRef::new(full_path, reference.expected_kind.clone()),
+        root,
+    )
+}
+
+fn resolve_recorded(reference: &PathRef, root: &Rc<Root>) -> Option<Rc<ObjectRef>> {
     // Fast path: cache hit on the recorded expected kind.
     if !reference.expected_kind.is_empty()
         && let Some(cached) = root

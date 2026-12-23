@@ -6,10 +6,10 @@
 
 use std::path::Path;
 
-use bigip_conf::graph::{GraphContext, build_bigip_object_graph, export_graph};
+use bigip_conf::graph::export_graph;
 use tcl_cli_support::{OutputTarget, write_text_output};
 
-/// Build the reference graph from `inputs` (UCS-aware, via `load_paths`) and
+/// Read `inputs` into one view (UCS-aware, via `load_paths`) and
 /// serialise it to `format`, optionally filtered to the subgraph reachable from
 /// `seeds`.
 pub fn run_graph(
@@ -21,10 +21,6 @@ pub fn run_graph(
     output: Option<&Path>,
     passphrase: &crate::cli::PassphraseArgs,
 ) -> anyhow::Result<u8> {
-    // Resolve inputs via the UCS-aware loader — each
-    // loaded config carries its uri + original source text, both of which the
-    // graph builder needs (the source for the node/edge walk, the parsed config
-    // for reference resolution).
     let opts = passphrase.to_options();
     let paths: Vec<String> = inputs
         .iter()
@@ -32,17 +28,10 @@ pub fn run_graph(
         .collect();
     let loaded =
         bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let view = super::object_view(&loaded);
+    let files = super::view_files(&loaded);
 
-    let sources: Vec<(String, String)> = loaded
-        .iter()
-        .map(|l| (l.uri.clone(), l.source.clone()))
-        .collect();
-    let configs: Vec<(String, &bigip_conf::parser::BigipConfig)> =
-        loaded.iter().map(|l| (l.uri.clone(), &l.config)).collect();
-
-    let ctx = GraphContext::new();
-    let graph = build_bigip_object_graph(&sources, &configs, &ctx);
-    let export = export_graph(&graph, format, seeds, reverse, max_depth)
+    let export = export_graph(&view, &files, format, seeds, reverse, max_depth)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     write_text_output(&OutputTarget::from_arg(output), &export.text)?;

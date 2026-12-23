@@ -64,7 +64,13 @@
       "rule_paths"
     ],
     "observed": {
-      "state": "unknown"
+      "state": "present",
+      "revision": "tmsh:a941c6963582b5d952d40fa865c6434ab030a71a0712332a45999554a39bccba",
+      "owner": null,
+      "value": {
+        "rule_paths": []
+      },
+      "restorable": false
     }
   },
   {
@@ -152,7 +158,15 @@
       "monitor_policy"
     ],
     "observed": {
-      "state": "unknown"
+      "state": "present",
+      "revision": "tmsh:7905ff3a1c0286af61023d49a79187bf19426fc2a8ec16fce91a1c54e8f4aa35",
+      "owner": null,
+      "value": {
+        "monitor_policy": {
+          "mode": "disabled"
+        }
+      },
+      "restorable": false
     }
   },
   {
@@ -181,13 +195,9 @@
     "fields": [
       "monitor_policy"
     ],
-    "ssh": {
+    "observed": {
       "exit": 2,
-      "error": "error: remote command `tmsh list ltm pool /Shop/none` exited 1: 01020036:3: The requested object (/Shop/none) was not found."
-    },
-    "rest": {
-      "exit": 2,
-      "error": "error: invalid iControl REST response: tmsh list failed: 01020036:3: The requested object (/Shop/none) was not found."
+      "error": "error: bigip.tmsh.error: tmsh refused the request: 01020036:3: The requested object (/Shop/none) was not found."
     }
   }
 ]

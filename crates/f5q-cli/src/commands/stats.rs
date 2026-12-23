@@ -6,11 +6,10 @@
 
 use std::path::Path;
 
-use bigip_conf::graph::{GraphContext, build_bigip_object_graph};
 use bigip_conf::stats::{compute_stats, report_to_json};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
-/// Build the reference graph from `inputs` (UCS-aware) and print aggregate
+/// Read `inputs` into one view (UCS-aware) and print aggregate
 /// statistics as text or JSON.
 pub fn run_stats(
     inputs: &[std::path::PathBuf],
@@ -26,17 +25,10 @@ pub fn run_stats(
         .collect();
     let loaded =
         bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let view = super::object_view(&loaded);
+    let files = super::view_files(&loaded);
 
-    let sources: Vec<(String, String)> = loaded
-        .iter()
-        .map(|l| (l.uri.clone(), l.source.clone()))
-        .collect();
-    let configs: Vec<(String, &bigip_conf::parser::BigipConfig)> =
-        loaded.iter().map(|l| (l.uri.clone(), &l.config)).collect();
-
-    let ctx = GraphContext::new();
-    let graph = build_bigip_object_graph(&sources, &configs, &ctx);
-    let report = compute_stats(&graph, &configs, top.unwrap_or(10));
+    let report = compute_stats(&view, &files, top.unwrap_or(10));
 
     let mut rendered = if json {
         report_to_json(&report)

@@ -25,7 +25,7 @@
 )]
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::{Rc, Weak};
 
 use bigip_conf::parser::BigipConfig;
@@ -35,6 +35,7 @@ use crate::builtins::{self, Builtin};
 use crate::errors::QueryError;
 use crate::projection;
 use crate::value::{self, ObjectRef, PathRef, Value};
+use crate::view::{ObjectGraph, TextSource};
 
 /// The per-file evaluation root.
 ///
@@ -54,15 +55,17 @@ pub struct Root {
     pub object_cache: RefCell<HashMap<(String, String), Rc<ObjectRef>>>,
     /// Lazily built BIG-IP reference graph, memoised on first use by the
     /// graph builtins (`refs` / `referenced_by` / …) and the rule `.refs`
-    /// projection, caching the expensive `build_bigip_object_graph` step so
+    /// projection, caching the expensive view-building step so
     /// repeated per-object queries don't rebuild the whole graph each time.
-    pub object_graph: RefCell<Option<Rc<bigip_conf::graph::ObjectGraph>>>,
+    pub object_graph: RefCell<Option<Rc<ObjectGraph>>>,
     /// The merged namespace this root belongs to, when one is installed.
     /// [`graph`](Root::graph) serves the view's graph instead of a
     /// single-source one, so every reference walk — the graph builtins, the
     /// `rename` safety checks, and the `ltm rule` `.refs` projection — spans
     /// the whole namespace. Empty outside `--merge`.
     pub merged_view: RefCell<Option<Rc<MergedView>>>,
+    /// Records each kind that a query looks at, when the runner asks for it.
+    pub touched: Option<Touched>,
 }
 
 /// The set of roots `--merge` treats as one namespace, with their combined
@@ -72,7 +75,7 @@ pub struct Root {
 /// runner owns the strong references for as long as the statement runs.
 pub struct MergedView {
     roots: RefCell<Vec<Weak<Root>>>,
-    graph: RefCell<Option<Rc<bigip_conf::graph::ObjectGraph>>>,
+    graph: RefCell<Option<Rc<ObjectGraph>>>,
 }
 
 impl MergedView {
@@ -99,21 +102,13 @@ impl MergedView {
 
     /// The combined graph over every live root in the view.
     #[must_use]
-    pub fn graph(&self) -> Rc<bigip_conf::graph::ObjectGraph> {
+    pub fn graph(&self) -> Rc<ObjectGraph> {
         if let Some(g) = self.graph.borrow().as_ref() {
             return Rc::clone(g);
         }
         let live = self.roots();
-        let ctx = bigip_conf::graph::GraphContext::new();
-        let sources: Vec<(String, String)> = live
-            .iter()
-            .map(|r| (r.uri.clone(), r.source.clone()))
-            .collect();
-        let configs: Vec<(String, &BigipConfig)> =
-            live.iter().map(|r| (r.uri.clone(), &r.config)).collect();
-        let graph = Rc::new(bigip_conf::graph::build_bigip_object_graph(
-            &sources, &configs, &ctx,
-        ));
+        let sources: Vec<TextSource<'_>> = live.iter().map(|root| root.text_source()).collect();
+        let graph = Rc::new(ObjectGraph::read(&sources));
         *self.graph.borrow_mut() = Some(Rc::clone(&graph));
         graph
     }
@@ -140,6 +135,7 @@ impl Root {
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
+            touched: None,
         })
     }
 
@@ -159,7 +155,25 @@ impl Root {
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
+            touched: None,
         })
+    }
+
+    pub(crate) fn touch<'k>(&self, kinds: impl IntoIterator<Item = &'k str>) {
+        if let Some(touched) = &self.touched {
+            let kinds = kinds.into_iter();
+            touched
+                .borrow_mut()
+                .extend(kinds.map(|kind| (self.uri.clone(), kind.to_owned())));
+        }
+    }
+
+    fn text_source(&self) -> TextSource<'_> {
+        TextSource {
+            uri: &self.uri,
+            text: &self.source,
+            partition: &self.config.default_partition,
+        }
     }
 
     #[must_use]
@@ -175,26 +189,25 @@ impl Root {
     /// graph is served, so a reference in one source resolves into an object
     /// in another. Otherwise the graph spans this source alone.
     ///
-    /// The (expensive) `build_bigip_object_graph` result is cached so a query
+    /// The (expensive) view-building result is cached so a query
     /// touching `refs` / `referenced_by` / `.refs` per object stays cheap.
     #[must_use]
-    pub fn graph(&self) -> Rc<bigip_conf::graph::ObjectGraph> {
+    pub fn graph(&self) -> Rc<ObjectGraph> {
         if let Some(view) = self.merged_view.borrow().as_ref() {
             return view.graph();
         }
         if let Some(g) = self.object_graph.borrow().as_ref() {
             return Rc::clone(g);
         }
-        let ctx = bigip_conf::graph::GraphContext::new();
-        let sources = [(self.uri.clone(), self.source.clone())];
-        let configs = [(self.uri.clone(), &self.config)];
-        let graph = Rc::new(bigip_conf::graph::build_bigip_object_graph(
-            &sources, &configs, &ctx,
-        ));
+        let graph = Rc::new(ObjectGraph::read(&[self.text_source()]));
         *self.object_graph.borrow_mut() = Some(Rc::clone(&graph));
         graph
     }
 }
+
+/// The kinds that a query looked at, each with the URI of its source. The
+/// caller of a live source reads these kinds and runs the query again.
+pub type Touched = Rc<RefCell<BTreeSet<(String, String)>>>;
 
 /// Return the synthetic top-level input for *root*. JSON roots yield their
 /// parsed value directly; BIG-IP roots yield the synthetic `<root>`

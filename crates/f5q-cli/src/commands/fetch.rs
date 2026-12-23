@@ -3,15 +3,10 @@
 
 //! `f5 fetch` — pull SCF/UCS from a live BIG-IP device.
 //!
-//! Handles credential resolution, transport dispatch, and the arg surfaces; the
-//! REST flow (UCS save → ranged download → `ucs_to_scf` →
-//! cache-dir/`latest`/`fetch.meta`) and the SSH flow are both implemented but
-//! exercised only against a live device.
-//!
-//! Two transports are supported: `rest` (iControl REST over HTTPS) and `ssh`
-//! (the in-process pure-Rust `russh` client + SFTP subsystem — see
-//! [`super::remote::ssh`]). `auto` (the default) tries REST first and falls back
-//! to SSH when REST cannot connect.
+//! The SSH transport saves the configuration on the device with `tmsh`, copies
+//! it over SFTP and deletes it from the device. The REST transport is refused,
+//! because it can only make a UCS, and that saves the running configuration.
+//! `auto` (the default) uses SSH when the REST port does not answer.
 
 use std::path::{Path, PathBuf};
 
@@ -19,9 +14,8 @@ use jiff::Timestamp;
 
 use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials, xdg_cache_dir};
 use super::remote::{rest, ssh};
-use bigip_control::api::Error as RestError;
-use bigip_control::appliance::{UcsCollectionError, UcsName};
-use bigip_control::managed::{NativeAppliance, allows_ssh_fallback};
+use bigip_control::files::ssh_collection::Collect;
+use bigip_control::{Call, Class, Delivery};
 
 /// Parameters for [`run_fetch`].
 pub struct FetchArgs<'a> {
@@ -105,17 +99,31 @@ pub fn run_fetch(args: &FetchArgs) -> u8 {
     0
 }
 
-/// Dispatch the transport. `auto` tries REST first and falls back to SSH only
-/// after the transport confirms that the initial REST request was never sent.
+/// Why REST gives no configuration.
+const REST_REFUSED: &str = "live iControl REST mutation is disabled: it would save \
+    the running configuration to make a UCS. Use --transport ssh.";
+
+/// Dispatch the transport. `auto` uses SSH only when the REST port did not
+/// answer, so a refusal of the device is not hidden by a second login.
 fn fetch_scf(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, String> {
     match args.transport {
-        "rest" => via_rest(creds, args).map_err(|error| error.to_string()),
         "ssh" => via_ssh(creds, args),
-        _ => match via_rest(creds, args) {
-            Ok(r) => Ok(r),
-            Err(error) if allows_ssh_fallback(&error) => via_ssh(creds, args),
-            Err(other) => Err(other.to_string()),
-        },
+        "auto" if !rest_answers(creds, args)? => via_ssh(creds, args),
+        _ => Err(REST_REFUSED.to_owned()),
+    }
+}
+
+/// Whether the REST port of the device answers, from a read of the version.
+fn rest_answers(creds: &Credentials, args: &FetchArgs) -> Result<bool, String> {
+    let driver = rest::driver(creds, args.insecure, args.timeout)?;
+    match driver.get(&Call::new(), "/mgmt/tm/sys/version") {
+        Ok(_) => Ok(true),
+        Err(problem)
+            if problem.delivery == Delivery::NotSent && problem.class == Class::Unavailable =>
+        {
+            Ok(false)
+        }
+        Err(problem) => Err(rest::describe(&problem)),
     }
 }
 
@@ -134,55 +142,23 @@ fn fetch_artefact_name(fetched_at: Timestamp) -> String {
     )
 }
 
-/// The live SSH flow: save the config on the device via `tmsh`, pull the
-/// artefact back over the SFTP subsystem, and (for a UCS-only fetch) reconstruct
-/// the SCF locally.
+/// The SSH flow. A UCS-only fetch takes the SCF from the archive.
 fn via_ssh(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, String> {
     let fetched_at = Timestamp::now();
     let name = fetch_artefact_name(fetched_at);
-    let (scf_text, ucs_data) = ssh::fetch(creds, args.fmt, args.timeout, &name)?;
+    let collect = match args.fmt {
+        "ucs" => Collect::Ucs,
+        "both" => Collect::Both,
+        _ => Collect::Scf,
+    };
+    let collected = ssh::fetch(creds, collect, args.timeout, &name)?;
     Ok(FetchResult {
         host: creds.host.clone(),
         transport: "ssh".to_owned(),
         fmt: args.fmt.to_owned(),
         fetched_at,
-        scf: scf_text,
-        ucs: ucs_data,
-    })
-}
-
-/// Check REST connectivity before the UCS collection workflow.
-fn rest_appliance(creds: &Credentials, args: &FetchArgs) -> Result<NativeAppliance, RestError> {
-    let appliance = rest::appliance(creds, args.insecure, args.timeout)?;
-    if args.transport == "auto" {
-        appliance.version()?;
-    }
-    Ok(appliance)
-}
-
-/// Collect a UCS and reconstruct the SCF locally. Live REST mutation
-/// remains disabled while the UCS creation and cleanup contract is qualified.
-fn via_rest(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, RestError> {
-    let fetched_at = Timestamp::now();
-    let name = UcsName::new(fetch_artefact_name(fetched_at))?;
-    let appliance = rest_appliance(creds, args)?;
-    let mut ucs_data = Vec::new();
-    let _receipt = appliance
-        .collect_ucs(&name, &mut ucs_data, 256 * 1024 * 1024)
-        .map_err(|error| match error {
-            UcsCollectionError::Save { source, .. } if allows_ssh_fallback(&source) => source,
-            other => RestError::Response(other.to_string()),
-        })?;
-    let scf_text = bigip_archive::ucs_to_scf(&ucs_data, false)
-        .map_err(|e| RestError::Response(e.to_string()))?;
-    let keep_ucs = matches!(args.fmt, "ucs" | "both");
-    Ok(FetchResult {
-        host: creds.host.clone(),
-        transport: "rest".to_owned(),
-        fmt: args.fmt.to_owned(),
-        fetched_at,
-        scf: scf_text,
-        ucs: keep_ucs.then_some(ucs_data),
+        scf: collected.scf,
+        ucs: collected.ucs,
     })
 }
 

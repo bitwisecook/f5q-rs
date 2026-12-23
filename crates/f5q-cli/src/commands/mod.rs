@@ -34,6 +34,8 @@ pub mod grep;
 #[cfg(feature = "cli")]
 pub mod irule;
 #[cfg(feature = "cli")]
+pub(crate) mod live;
+#[cfg(feature = "cli")]
 pub mod merge;
 #[cfg(feature = "cli")]
 pub mod pcap_remap;
@@ -69,3 +71,37 @@ pub mod tmsh_read;
 pub mod unredact;
 #[cfg(feature = "cli")]
 pub mod validate;
+
+/// One view of every loaded configuration.
+///
+/// A view holds an object once. When two inputs define the same object, such
+/// as both members of a device group, the first definition stays and a warning
+/// names the rest.
+#[cfg(feature = "cli")]
+pub(crate) fn object_view(loaded: &[bigip_conf::input::LoadedConfig]) -> bigip_object::View {
+    let sources: Vec<_> = loaded
+        .iter()
+        .map(|config| f5q_query::view::TextSource {
+            uri: &config.uri,
+            text: &config.source,
+            partition: &config.config.default_partition,
+        })
+        .collect();
+    let (view, repeated) = f5q_query::view::read_view(&sources);
+    if let Some(first) = repeated.first() {
+        eprintln!(
+            "warning: {} repeated definition(s) ignored, the first is {first}",
+            repeated.len()
+        );
+    }
+    view
+}
+
+/// The `(file, text)` pairs that [`object_view`] read.
+#[cfg(feature = "cli")]
+pub(crate) fn view_files(loaded: &[bigip_conf::input::LoadedConfig]) -> Vec<(&str, &str)> {
+    loaded
+        .iter()
+        .map(|config| (config.uri.as_str(), config.source.as_str()))
+        .collect()
+}

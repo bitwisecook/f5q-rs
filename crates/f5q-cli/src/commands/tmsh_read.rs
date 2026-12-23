@@ -3,10 +3,11 @@
 
 use std::io::{self, Write};
 
+use bigip_adaptor::codec::tmsh::managed_read;
 use bigip_conf::value::ObjectPath;
 use bigip_control::{
-    lifecycle::{Kind, ObjectId},
-    managed::{ReadDriver, TmshDriver},
+    Call, ObjectId, driver::rest::RestDriver, estate::lifecycle::Observation,
+    transport::shell_over_rest::ShellOverRest,
 };
 use serde_json::{Map, Value};
 
@@ -35,34 +36,31 @@ pub(crate) fn run(
         interactive: !connection.no_prompt,
     })
     .map_err(anyhow::Error::msg)?;
-    let id = ObjectId {
-        authority: credentials.host.clone(),
-        partition: object.partition().short_name().into(),
-        kind: match kind {
-            TmshKind::Rule => Kind::Rule,
-            TmshKind::Virtual => Kind::Virtual,
-            TmshKind::Pool => Kind::Pool,
-        },
-        name: object.to_string(),
+    let kind = match kind {
+        TmshKind::Rule => "ltm rule",
+        TmshKind::Virtual => "ltm virtual",
+        TmshKind::Pool => "ltm pool",
     };
+    let id = ObjectId::new(credentials.host.clone(), kind, &object.to_string());
     let projection = Value::Object(
         fields
             .iter()
             .map(|field| (field.clone(), Value::Null))
             .collect::<Map<_, _>>(),
     );
-    let observation = match via {
-        TmshCarrier::Ssh => TmshDriver::new(
-            credentials.host.clone(),
-            ssh::connection(&credentials),
-        )
-        .observe(&credentials.host, &id, &projection)?,
-        TmshCarrier::Rest => TmshDriver::new(
-            credentials.host.clone(),
-            rest::appliance(&credentials, connection.insecure, 30.0)?,
-        )
-        .observe(&credentials.host, &id, &projection)?,
+    let call = Call::new();
+    let projected = match via {
+        TmshCarrier::Ssh => managed_read(&call, &ssh::connection(&credentials), &id, &projection),
+        TmshCarrier::Rest => {
+            let exchange = rest::exchange(&credentials, connection.insecure, 30.0)
+                .map_err(anyhow::Error::msg)?;
+            let shell = ShellOverRest::new(RestDriver::new(exchange));
+            managed_read(&call, &shell, &id, &projection)
+        }
     };
+    let observation = projected
+        .map(Observation::from)
+        .map_err(|problem| anyhow::anyhow!(rest::describe(&problem)))?;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &observation)?;
     writeln!(stdout)?;
