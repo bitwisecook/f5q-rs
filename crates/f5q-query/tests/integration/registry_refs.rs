@@ -93,7 +93,6 @@ const ACCEPTED_DIVERGENCE: &[(&str, &str, &str, &str)] = &[
         "cm device",
         "registry has no edge",
     ),
-    ("cm ha-group", "pools", "ltm pool", "registry has no edge"),
     (
         "cm traffic-group",
         "default-device",
@@ -103,7 +102,7 @@ const ACCEPTED_DIVERGENCE: &[(&str, &str, &str, &str)] = &[
     (
         "cm traffic-group",
         "ha-group",
-        "cm ha-group",
+        "sys ha-group",
         "registry has no edge",
     ),
     (

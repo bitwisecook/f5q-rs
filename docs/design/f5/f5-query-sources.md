@@ -74,7 +74,7 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind, and each tmsh read is a new SSH login. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
-- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it. `cm ha-group` is not in the control catalogue, so it is always missing.
+- **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it.
 - **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
 ### Lists that REST loses

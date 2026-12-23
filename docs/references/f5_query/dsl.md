@@ -289,6 +289,8 @@ coverage note below); their shape is:
   .provision["ltm"].level
   .folder["/Common"].device-group  (path-ref → cm device-group)
   .management-route["/Common/default"].gateway
+  .ha-group["/Common/lab-ha"].active-bonus
+                             .pools[]       (path-refs → ltm pool)
 .cm
   .device["/Common/lab-a"].hostname
                           .management-ip
@@ -298,14 +300,12 @@ coverage note below); their shape is:
                                    .devices[]  (path-refs → cm device)
   .traffic-group["/Common/traffic-group-1"].default-device (path-ref → cm device)
                                            .ha-order[]     (path-refs → cm device)
-                                           .ha-group       (path-ref → cm ha-group)
+                                           .ha-group       (path-ref → sys ha-group)
   .trust-domain["/Common/Root"].ca-cert     (path-ref → cm cert)
                                .ca-devices[]
                                .trust-group (path-ref → cm device-group)
   .cert["/Common/dtdi.crt"].subject         (same x509 metadata as sys file ssl-cert)
   .key["/Common/dtdi.key"].key-size
-  .ha-group["/Common/lab-ha"].enabled-state
-                             .pools[]       (path-refs → ltm pool)
 .apm
   .access-policy["/Common/employee_login"].start-item     (path-ref → apm policy-item)
                                           .default-ending (path-ref → apm policy-item)

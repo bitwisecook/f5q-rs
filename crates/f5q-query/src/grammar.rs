@@ -175,15 +175,15 @@ MODULES
                           ``global-settings`` (singletons — one entry
                           each, streamed via ``.sys.dns[]``);
                           ``provision``, ``folder``, ``file-ssl-cert``,
-                          ``file-ssl-key``, ``management-route``.
+                          ``file-ssl-key``, ``management-route``,
+                          ``ha-group``.
                           ``file-ssl-cert`` carries the x509 metadata
                           ``x509_from_config`` projects, and the
                           ``cache-path`` ``ucs_cert`` re-reads the PEM
                           by: ``.sys["file-ssl-cert"][] | ucs_cert(.)``.
   .cm.<kind>              Cluster Manager: ``cert``, ``key``,
                           ``device``, ``device-group``,
-                          ``traffic-group``, ``trust-domain``,
-                          ``ha-group``.
+                          ``traffic-group``, ``trust-domain``.
                           PathRefs from ``device.cert`` /
                           ``device.key`` and ``trust-domain.ca-cert``
                           / ``ca-key`` / ``ca-devices[]`` /

@@ -257,7 +257,7 @@ fn first_definitions(batch: &mut Batch) {
 }
 
 /// The objects of the projected kinds that the catalogue does not describe,
-/// such as `cm ha-group`. The adaptor leaves them out.
+/// such as `apm report default-report`. The adaptor leaves them out.
 fn other_kinds(set: &ConfigSet, starts: &HashMap<String, usize>) -> Vec<Found> {
     static TYPES: OnceLock<ObjectTypeIndex> = OnceLock::new();
     let types =

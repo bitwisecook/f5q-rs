@@ -29,6 +29,7 @@ F5Q is ported to the current BIG-IP libraries, but the two pin files still name 
 - **Defaults and absent fields.** Both read as an empty value, as before. The new function `field_state` tells them apart, and `provenance` gives the source, archive file and revision. See [What each source gives a query](f5-query-sources.md).
 - **Quoted values.** A query gives a value without its quotes and backslashes. Before, a description kept its backslashes, and the subject of a certificate kept its quotes. An edit writes them again.
 - **Full names.** An address or link without a folder gets one, such as `/Common/10.0.2.100` in a SNAT pool.
+- **HA groups.** They are at `.sys["ha-group"]`, because the tmsh type is `sys ha-group`. Before, they were at `.cm["ha-group"]`, which matched nothing on a BIG-IP. `state` replaces `enabled-state`.
 - **`none`.** A field with `none` is empty.
 - **Edits after other characters.** An edit of a pool member, or of a stanza, is in the right place in a file with characters outside ASCII.
 
@@ -36,7 +37,7 @@ F5Q is ported to the current BIG-IP libraries, but the two pin files still name 
 
 - **Edits.** An edit changes the text of the source at the position of the field.
 - **`pull`.** It writes one REST object as a stanza.
-- **Three gaps in the views.** The adaptor does not catalogue `cm ha-group`, so F5Q reads its stanza. The adaptor merges two definitions of one object, so F5Q removes the second before it builds the view. The adaptor seals secrets, so F5Q takes the value of a secret in a file from the text.
+- **Three gaps in the views.** The adaptor does not read the text of `apm report default-report`, so F5Q reads its stanza. The adaptor merges two definitions of one object, so F5Q removes the second before it builds the view. The adaptor seals secrets, so F5Q takes the value of a secret in a file from the text.
 
 ## Checks for each step
 

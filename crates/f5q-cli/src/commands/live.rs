@@ -377,9 +377,9 @@ mod tests {
     }
 
     #[test]
-    fn one_projected_kind_is_not_in_the_catalogue() {
+    fn every_projected_kind_is_in_the_catalogue() {
         let unknown = f5q_query::projection::kinds().filter(|kind| members(kind).is_empty());
-        assert_eq!(unknown.collect::<Vec<_>>(), ["cm ha-group"]);
+        assert_eq!(unknown.collect::<Vec<_>>(), [""; 0]);
         assert!(members("ltm monitor").contains(&"ltm monitor http".to_owned()));
         assert_eq!(members("ltm pool"), ["ltm pool"]);
     }

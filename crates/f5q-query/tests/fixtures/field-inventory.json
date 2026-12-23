@@ -704,6 +704,19 @@
         "description": ""
       }
     },
+    "sys.ha-group": {
+      "kind": "sys ha-group",
+      "full-path": "/Common/absent",
+      "fields": {
+        "name": "absent",
+        "full-path": "/Common/absent",
+        "description": "",
+        "active-bonus": "",
+        "state": "",
+        "pools": [],
+        "trunks": []
+      }
+    },
     "cm.cert": {
       "kind": "cm cert",
       "full-path": "/Common/absent",
@@ -837,19 +850,6 @@
         "guid": "",
         "status": "",
         "trust-group": ""
-      }
-    },
-    "cm.ha-group": {
-      "kind": "cm ha-group",
-      "full-path": "/Common/absent",
-      "fields": {
-        "name": "absent",
-        "full-path": "/Common/absent",
-        "description": "",
-        "enabled-state": "",
-        "active-bonus": "",
-        "pools": [],
-        "trunks": []
       }
     },
     "gtm.datacenter": {
@@ -3047,6 +3047,19 @@
         }
       },
       {
+        "kind": "sys ha-group",
+        "full-path": "/Common/lab-ha",
+        "fields": {
+          "name": "lab-ha",
+          "full-path": "/Common/lab-ha",
+          "active-bonus": "10",
+          "state": "enabled",
+          "pools": [
+            "/Common/web_pool"
+          ]
+        }
+      },
+      {
         "kind": "cm cert",
         "full-path": "/Common/dtdi.crt",
         "fields": {
@@ -3155,19 +3168,6 @@
           ],
           "status": "standalone",
           "trust-group": "/Common/device_trust_group"
-        }
-      },
-      {
-        "kind": "cm ha-group",
-        "full-path": "/Common/lab-ha",
-        "fields": {
-          "name": "lab-ha",
-          "full-path": "/Common/lab-ha",
-          "enabled-state": "enabled",
-          "active-bonus": "10",
-          "pools": [
-            "/Common/web_pool"
-          ]
         }
       }
     ],

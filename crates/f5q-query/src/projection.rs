@@ -849,6 +849,16 @@ const PROJECTIONS: &[Projection] = &[
         rows: &[Words(&["network", "gateway", "mtu", "description"])],
     },
     Projection {
+        kind: "sys ha-group",
+        label: "ha-group",
+        rows: &[
+            Words(&["description", "active-bonus"]),
+            State,
+            Paths("pools", "ltm pool"),
+            Paths("trunks", "net trunk"),
+        ],
+    },
+    Projection {
         kind: "cm cert",
         label: "cert",
         rows: &[Words(&[
@@ -957,7 +967,7 @@ const PROJECTIONS: &[Projection] = &[
             Path("default-device", "cm device"),
             Words(&["ha-load-factor"]),
             Paths("ha-order", "cm device"),
-            Path("ha-group", "cm ha-group"),
+            Path("ha-group", "sys ha-group"),
             Words(&["auto-failback-enabled", "auto-failback-time", "mac"]),
         ],
     },
@@ -971,15 +981,6 @@ const PROJECTIONS: &[Projection] = &[
             Paths("ca-devices", "cm device"),
             Words(&["guid", "status"]),
             Path("trust-group", "cm device-group"),
-        ],
-    },
-    Projection {
-        kind: "cm ha-group",
-        label: "ha-group",
-        rows: &[
-            Words(&["description", "enabled-state", "active-bonus"]),
-            Paths("pools", "ltm pool"),
-            List("trunks"),
         ],
     },
     Projection {

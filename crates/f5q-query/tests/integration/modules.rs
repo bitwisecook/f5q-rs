@@ -278,7 +278,7 @@ fn cm_cert_key_traffic_group_and_trust_domain_project() {
         r#".cm["traffic-group"][] | tsv(.name, ."default-device".hostname, ."unit-id")"#,
         "traffic-group-1\tlab-a.example.test\t1",
     );
-    // `traffic-group.ha-group` derefs into `cm ha-group`.
+    // `traffic-group.ha-group` derefs into `sys ha-group`.
     raw_eq(
         LAB_PLATFORM,
         "lab_platform.conf",
@@ -288,7 +288,7 @@ fn cm_cert_key_traffic_group_and_trust_domain_project() {
     raw_eq(
         LAB_PLATFORM,
         "lab_platform.conf",
-        r#".cm["ha-group"][] | tsv(.name, ."enabled-state", join([.pools[]], ","))"#,
+        r#".sys["ha-group"][] | tsv(.name, .state, join([.pools[]], ","))"#,
         "lab-ha\tenabled\t/Common/web_pool",
     );
     // `trust-domain.ca-cert` / `.ca-devices[]` deref too.
@@ -414,4 +414,19 @@ fn a_module_without_a_projection_reports_no_entry() {
     // missing kind rather than silently yielding nothing.
     let err = run(LAB_PLATFORM, "lab_platform.conf", ".pem.policy[]").unwrap_err();
     assert_eq!(err, "pem: no entry 'policy'");
+}
+
+/// tmsh saves the names in `/Common` without a folder, and the state as a word.
+#[test]
+fn an_ha_group_reads_as_big_ip_saves_it() {
+    let source = "sys ha-group ha_1 {\n    disabled\n    pools {\n        web {\n            \
+                  minimum-threshold 1\n            weight 20\n        }\n    }\n    trunks {\n        \
+                  uplink {\n            weight 10\n        }\n    }\n}\n\
+                  cm traffic-group /Common/tg {\n    ha-group ha_1\n}\nltm pool /Common/web { }\n";
+    raw_eq(
+        source,
+        "bigip_base.conf",
+        r#".cm["traffic-group"][]."ha-group" | tsv(.name, .state, .pools[].name, .trunks[])"#,
+        "ha_1\tdisabled\tweb\tuplink",
+    );
 }

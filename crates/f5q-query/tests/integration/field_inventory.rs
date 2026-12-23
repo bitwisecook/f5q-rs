@@ -84,6 +84,7 @@ const LABELS: &[(&str, &[&str])] = &[
             "file-ssl-cert",
             "file-ssl-key",
             "management-route",
+            "ha-group",
         ],
     ),
     (
@@ -95,7 +96,6 @@ const LABELS: &[(&str, &[&str])] = &[
             "device-group",
             "traffic-group",
             "trust-domain",
-            "ha-group",
         ],
     ),
     (
