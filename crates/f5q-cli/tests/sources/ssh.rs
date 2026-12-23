@@ -45,7 +45,7 @@ impl Endpoint {
         Self::start_with(Preferred::DEFAULT, false)
     }
 
-    /// Permits no export without a passphrase.
+    /// Permits no export without a passphrase, and the account is a guest.
     pub fn start_strict() -> Self {
         Self::start_with(Preferred::DEFAULT, true)
     }
@@ -139,6 +139,15 @@ struct Client {
 
 /// The reply to one command: `tmsh save` prints a notice, `tmsh list` text.
 fn run(command: &str, saved: &Saved, strict: bool) -> Result<String, String> {
+    if command.contains("list ltm profile wa-cache ") {
+        return Err("Syntax Error: \"wa-cache\" unexpected argument".to_owned());
+    }
+    if command.contains("list auth user ") {
+        let role = if strict { "guest" } else { "admin" };
+        return Ok(format!(
+            "auth user {USER} {{ partition-access {{ all-partitions {{ role {role} }} }} shell tmsh }}\n"
+        ));
+    }
     let paths = command.split('\'').skip(1).step_by(2);
     if command.starts_with("[ ! -e ") {
         let saved = saved.lock().unwrap();

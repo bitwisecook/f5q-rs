@@ -712,6 +712,49 @@ fn an_answer_without_a_kind_says_that_it_is_incomplete() {
     assert!(named.stderr.contains("Access Denied"), "{}", named.stderr);
 }
 
+/// The device gives one text for a kind that it does not have and for one that
+/// the role of the account cannot see.
+#[test]
+fn only_an_administrator_knows_that_a_kind_is_missing() {
+    let query = "[.ltm.profile[] | .name] | length";
+    let strict = |input: &str| {
+        let args = [
+            "query",
+            "--strict",
+            "--insecure",
+            "--no-prompt",
+            query,
+            input,
+        ];
+        f5(&args, b"", &Scratch::new().0)
+    };
+    for (role, code) in [("admin", 0), ("guest", 2)] {
+        let mut replies: Value = serde_json::from_str(CHECKOUT_REST).unwrap();
+        replies["ltm/profile/wa-cache"] = json!("\"wa-cache\" unexpected argument");
+        replies["auth/user"] = json!([{ "name": USER, "fullPath": USER,
+            "partitionAccess": [{ "name": "all-partitions", "role": role }], "shell": "none" }]);
+        let https = https::Endpoint::start(&replies.to_string());
+        let ssh = if role == "admin" {
+            ssh::Endpoint::start()
+        } else {
+            ssh::Endpoint::start_strict()
+        };
+        for input in [
+            format!("rest://{USER}@127.0.0.1:{}", https.port),
+            format!("tmsh://{USER}@127.0.0.1:{}", ssh.port),
+        ] {
+            let run = strict(&input);
+            assert_eq!(run.code, code, "{role} {input}: {}", run.stderr);
+            let missing = run.stderr.lines().any(|line| {
+                line.contains("the device does not have") && line.contains("ltm profile wa-cache")
+            });
+            assert_eq!(missing, role == "admin", "{input}: {}", run.stderr);
+            let hidden = run.stderr.contains("not known to be an administrator");
+            assert_eq!(hidden, role == "guest", "{input}: {}", run.stderr);
+        }
+    }
+}
+
 /// A device without a kind gives a complete answer.
 #[test]
 fn a_strict_query_fails_only_if_a_kind_was_not_read() {

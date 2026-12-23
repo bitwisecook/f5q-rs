@@ -22,7 +22,7 @@ pub struct Endpoint {
 
 impl Endpoint {
     /// Serve until the test process ends.
-    pub fn start(objects: &'static str) -> Self {
+    pub fn start(objects: &str) -> Self {
         let certificate =
             CertificateDer::from_pem_slice(include_bytes!("../fixtures/sources/loopback.crt"))
                 .unwrap();
@@ -127,6 +127,9 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
             200,
             json!({ "kind": format!("tm:{words}:{last}collectionstate"), "items": items }),
         );
+    }
+    if let Some(message) = collections[path].as_str() {
+        return failure(400, message);
     }
     if path == "sys/dns" {
         let reply = json!({ "kind": "tm:sys:dns:dnsstate", "nameServers": ["192.0.2.53"] });

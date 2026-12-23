@@ -6,8 +6,10 @@
 //! The adaptor reads each kind that the query looks at into a view, and the
 //! engine reads the fields of those views. The source is read-only.
 
+use std::cell::LazyCell;
 use std::collections::BTreeMap;
 
+use bigip_adaptor::access::{Access, AccountRef, Partition};
 use bigip_control::blocking::{Adaptor, Device, Drivers, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
@@ -85,6 +87,8 @@ impl<'a> Address<'a> {
     }
 }
 
+type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool>>;
+
 /// One device, and the views of each kind that was read from it.
 #[derive(Debug)]
 pub(super) struct Live {
@@ -95,6 +99,10 @@ pub(super) struct Live {
     absent: Vec<String>,
     /// The kinds that the device has, or can have, and that were not read.
     unread: Vec<String>,
+    /// Whether one of these is unread because of `administrator`.
+    hidden: bool,
+    /// Whether the account can see every kind. Read on first use.
+    administrator: Administrator,
     /// Why the device gives nothing of a kind.
     refused: BTreeMap<String, String>,
 }
@@ -111,8 +119,11 @@ impl Live {
             ssh_port: port(Carrier::Tmsh),
             interactive: !no_prompt,
         })?;
+        let (device, administrator) = open_device(address.carrier, &credentials, insecure)?;
         Ok(Self {
-            device: open_device(address.carrier, &credentials, insecure)?,
+            device,
+            administrator,
+            hidden: false,
             name: address.host.to_owned(),
             read: BTreeMap::new(),
             absent: Vec::new(),
@@ -170,9 +181,11 @@ impl Live {
                     if stops(problem) {
                         return Err(text());
                     }
-                    if absent(problem) {
+                    let unknown = unknown_word(problem);
+                    if problem.native.status == Some(404) || (unknown && *self.administrator) {
                         self.absent.push(one);
                     } else {
+                        self.hidden |= unknown;
                         refused.get_or_insert_with(text);
                         self.unread.push(one);
                     }
@@ -202,6 +215,12 @@ impl Drop for Live {
                  cannot read {kinds}"
             );
         }
+        if self.hidden {
+            eprintln!(
+                "warning: {name}: the account is not known to be an administrator, so the device \
+                 can have some of these kinds and hide them"
+            );
+        }
     }
 }
 
@@ -209,15 +228,31 @@ fn open_device(
     carrier: Carrier,
     credentials: &Credentials,
     insecure: bool,
-) -> Result<Device, String> {
-    let drivers = match carrier {
+) -> Result<(Device, Administrator), String> {
+    let account = AccountRef {
+        name: credentials.user.as_str().into(),
+        authority: credentials.host.as_str().into(),
+    };
+    let (drivers, administrator): (Drivers, Administrator) = match carrier {
         Carrier::Rest => {
             let exchange = rest::exchange(credentials, insecure, TIMEOUT)?;
-            Drivers::from(RestDriver::new(Connection::exchange(exchange)))
+            let driver = rest::driver(credentials, insecure, TIMEOUT)?;
+            let read = move || is_administrator(&Access::read_rest(&Call::new(), &driver, account));
+            let connection = Connection::exchange(exchange);
+            (
+                RestDriver::new(connection).into(),
+                LazyCell::new(Box::new(read)),
+            )
         }
         Carrier::Tmsh => {
-            let connection = Connection::tmsh(ssh::reads(credentials)?);
-            Drivers::from(TmshDriver::new(connection))
+            let ssh = ssh::reads(credentials)?;
+            let driver = TmshDriver::new(ssh.clone());
+            let read = move || is_administrator(&Access::read_tmsh(&Call::new(), &driver, account));
+            let connection = Connection::tmsh(ssh);
+            (
+                TmshDriver::new(connection).into(),
+                LazyCell::new(Box::new(read)),
+            )
         }
     };
     let describe = |error: &Error| rest::describe(error.problem());
@@ -226,7 +261,17 @@ fn open_device(
         Providers::in_memory(),
     )
     .and_then(|adaptor| adaptor.device(&credentials.host))
+    .map(|device| (device, administrator))
     .map_err(|error| describe(&error))
+}
+
+/// An account that the device does not know, such as one of a TACACS+ server,
+/// has no role to read.
+fn is_administrator(access: &Result<Access, Problem>) -> bool {
+    access.as_ref().is_ok_and(|access| {
+        let role = access.roles.get(&Partition::All);
+        role.is_some_and(|role| &**role == "admin")
+    })
 }
 
 /// The kinds of the catalogue in a projected kind: the kind itself, or each
@@ -262,16 +307,16 @@ fn stops(problem: &Problem) -> bool {
     }
 }
 
-/// Whether this version, or a module that is not provisioned, does not have
-/// the kind. REST has no such address then, and tmsh does not know the word. If
-/// tmsh does not find an object, or does not know an option of the command, it
-/// can have the kind.
-fn absent(problem: &Problem) -> bool {
+/// Whether the device does not know the word of the kind. This version or its
+/// modules do not have the kind, or the role of the account cannot see it: the
+/// text is the same. REST gives it with status 400. If tmsh does not find an
+/// object, or does not know an option of the command, it can have the kind.
+fn unknown_word(problem: &Problem) -> bool {
     let text = problem.native.text.as_deref().unwrap_or_default();
     let option = ["recursive", "all-properties"]
         .iter()
         .any(|option| text.contains(option));
-    problem.native.status == Some(404) || (text.contains("Syntax Error") && !option)
+    (text.contains("Syntax Error") || text.contains("unexpected argument")) && !option
 }
 
 #[cfg(test)]
