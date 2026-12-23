@@ -9,7 +9,7 @@ F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` names the tag
 | bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-conf-rs |
 | bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `bigip-shared-object-v2` | `bigip-shared-object-v2`, through bigip-conf-rs |
 | bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `9c34dec` | `bigip-shared-object-v2`. This branch pins it. |
-| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `429b83df` | **None yet.** It follows the acceptance gate. |
+| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `6052f65e` | **None yet.** It follows the acceptance gate. |
 
 `bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. At the revisions above, both name the same archive and tree tags.
 

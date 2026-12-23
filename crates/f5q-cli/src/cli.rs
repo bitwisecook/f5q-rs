@@ -610,6 +610,9 @@ pub enum Command {
         /// What to download (default: scf).
         #[arg(long = "format", default_value = "scf", value_parser = ["scf", "ucs", "both"], value_name = "FORMAT")]
         fmt: String,
+        /// Encrypt the UCS with the passphrase in this environment variable. Only for --format ucs.
+        #[arg(long = "passphrase-env", value_name = "VAR")]
+        passphrase_env: Option<String>,
         /// Skip TLS certificate verification (default: yes — BIG-IP self-signs).
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
         insecure: bool,

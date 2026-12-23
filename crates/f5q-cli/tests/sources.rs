@@ -29,6 +29,8 @@ const CHECKOUT_REST: &str = include_str!("../../../fixtures/sources/checkout.jso
 const TMSH_VIRTUAL: &str = include_str!("../../../fixtures/sources/tmsh-list-virtual.txt");
 const USER: &str = "reader";
 const PASSWORD: &str = "fixture";
+/// The passphrase of `sample-encrypted.ucs`.
+const PASSPHRASE: &str = "correct horse battery staple";
 
 const QUERIES: &[&str] = &[
     // Every projected object, with the value of each absent field.
@@ -71,6 +73,7 @@ fn f5(args: &[&str], stdin: &[u8], home: &Path) -> Run {
         .env_remove("F5_PORT")
         .env_remove("F5_SSH_PORT")
         .env("F5_PASSWORD", PASSWORD)
+        .env("UCS_PASSPHRASE", PASSPHRASE)
         .env("XDG_CONFIG_HOME", home)
         .env("XDG_CACHE_HOME", home)
         .stdin(Stdio::piped())
@@ -169,6 +172,11 @@ fn archive(members: &[(&str, &str)]) -> Vec<u8> {
             .unwrap();
     }
     archive.into_inner().unwrap().finish().unwrap()
+}
+
+fn encrypted_ucs() -> Vec<u8> {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    std::fs::read(fixtures.join("sample-encrypted.ucs")).unwrap()
 }
 
 /// A shell command of the client that starts tmsh, answered from the checkout
@@ -276,10 +284,7 @@ fn an_encrypted_ucs_answers_like_the_plain_one() {
     };
     let plain = run("sample.ucs", None);
     assert_eq!(plain.0, Some(0));
-    assert_eq!(
-        run("sample-encrypted.ucs", Some("correct horse battery staple")),
-        plain
-    );
+    assert_eq!(run("sample-encrypted.ucs", Some(PASSPHRASE)), plain);
     assert_eq!(
         run("sample-encrypted.ucs", Some("wrong")),
         (Some(2), String::new())
@@ -804,7 +809,7 @@ fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
     for (format, saves) in [("scf", 1), ("ucs", 1), ("both", 2)] {
         let saved = || {
             let commands = device.commands();
-            commands.iter().filter(|c| c.contains(" save ")).count()
+            commands.iter().filter(|c| c.contains("'save ")).count()
         };
         let before = saved();
         let run = f5(
@@ -847,6 +852,58 @@ fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
             "{meta}"
         );
     }
+}
+
+#[test]
+fn a_device_that_needs_a_passphrase_gives_an_encrypted_ucs() {
+    let device = ssh::Endpoint::start_strict();
+    let port = device.port.to_string();
+    let scratch = Scratch::new();
+    let bundle = scratch.0.join("bundle");
+    let fetch = |more: &[&str]| {
+        let mut args = vec!["fetch", "--transport", "ssh", "--host", "127.0.0.1"];
+        args.extend(["--ssh-port", &port, "--user", USER, "--no-prompt"]);
+        args.extend(["-o", bundle.to_str().unwrap()]);
+        args.extend(more);
+        f5(&args, b"", &scratch.0)
+    };
+
+    for (args, problem) in [
+        (
+            &["--passphrase-env", "UCS_PASSPHRASE"][..],
+            "only for --format ucs",
+        ),
+        (
+            &["--format", "both", "--passphrase-env", "UCS_PASSPHRASE"],
+            "only for --format ucs",
+        ),
+        (
+            &["--format", "ucs", "--passphrase-env", "F5Q_NOT_SET"],
+            "F5Q_NOT_SET has no passphrase",
+        ),
+    ] {
+        let run = fetch(args);
+        assert_eq!(run.code, 2, "{args:?}");
+        assert!(run.stderr.contains(problem), "{}", run.stderr);
+        assert_eq!(device.commands(), [""; 0], "{args:?}");
+    }
+
+    let run = fetch(&["--format", "ucs"]);
+    assert_eq!(run.code, 2);
+    assert!(run.stderr.contains("--passphrase-env"), "{}", run.stderr);
+
+    let run = fetch(&["--format", "ucs", "--passphrase-env", "UCS_PASSPHRASE"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        std::fs::read(bundle.join("config.ucs")).unwrap(),
+        encrypted_ucs()
+    );
+    let text = std::fs::read_to_string(bundle.join("config.scf")).unwrap();
+    assert!(text.contains("ltm virtual "), "{text}");
+    assert_eq!(device.saved(), [""; 0]);
+    assert_eq!(device.inputs().len(), 1);
+    let shown = [device.commands().concat(), run.stdout, run.stderr].concat();
+    assert!(!shown.contains(PASSPHRASE), "{shown}");
 }
 
 #[test]

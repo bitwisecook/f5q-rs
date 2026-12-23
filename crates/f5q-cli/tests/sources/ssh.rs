@@ -23,37 +23,49 @@ use russh_sftp::protocol::{
 };
 use tokio::net::TcpListener;
 
-use super::{PASSWORD, USER, checkout_ucs, shell};
+use super::{PASSPHRASE, PASSWORD, USER, checkout_ucs, encrypted_ucs, shell};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
 /// The files that `tmsh save` left on the device.
 type Saved = Arc<Mutex<BTreeSet<String>>>;
 
+const SAVE_UCS: &str = "save sys ucs ";
+
 pub struct Endpoint {
     pub port: u16,
     commands: Log,
     saved: Saved,
+    inputs: Log,
 }
 
 impl Endpoint {
     /// Serve until the test process ends.
     pub fn start() -> Self {
-        Self::start_with(Preferred::DEFAULT)
+        Self::start_with(Preferred::DEFAULT, false)
+    }
+
+    /// Permits no export without a passphrase.
+    pub fn start_strict() -> Self {
+        Self::start_with(Preferred::DEFAULT, true)
     }
 
     /// Offers the key exchanges of a BIG-IP in FIPS mode, and no other.
     pub fn start_fips() -> Self {
-        Self::start_with(Preferred {
+        let preferred = Preferred {
             kex: vec![kex::ECDH_SHA2_NISTP256, kex::ECDH_SHA2_NISTP384].into(),
             ..Preferred::DEFAULT
-        })
+        };
+        Self::start_with(preferred, false)
     }
 
-    fn start_with(preferred: Preferred) -> Self {
+    fn start_with(preferred: Preferred, strict: bool) -> Self {
         let commands = Log::default();
         let saved = Saved::default();
+        let inputs = Log::default();
         let mut server = Server {
+            strict,
+            inputs: Arc::clone(&inputs),
             commands: Arc::clone(&commands),
             saved: Arc::clone(&saved),
         };
@@ -78,7 +90,13 @@ impl Endpoint {
             port: receive.recv().unwrap(),
             commands,
             saved,
+            inputs,
         }
+    }
+
+    /// What tmsh read from its input.
+    pub fn inputs(&self) -> Vec<String> {
+        self.inputs.lock().unwrap().clone()
     }
 
     pub fn saved(&self) -> Vec<String> {
@@ -91,6 +109,8 @@ impl Endpoint {
 }
 
 struct Server {
+    strict: bool,
+    inputs: Log,
     commands: Log,
     saved: Saved,
 }
@@ -100,6 +120,8 @@ impl server::Server for Server {
 
     fn new_client(&mut self, _: Option<SocketAddr>) -> Client {
         Client {
+            strict: self.strict,
+            inputs: Arc::clone(&self.inputs),
             commands: Arc::clone(&self.commands),
             saved: Arc::clone(&self.saved),
             channels: HashMap::new(),
@@ -108,20 +130,40 @@ impl server::Server for Server {
 }
 
 struct Client {
+    strict: bool,
+    inputs: Log,
     commands: Log,
     saved: Saved,
     channels: HashMap<ChannelId, Channel<Msg>>,
 }
 
 /// The reply to one command: `tmsh save` prints a notice, `tmsh list` text.
-fn run(command: &str, saved: &Saved) -> Result<String, String> {
+fn run(command: &str, saved: &Saved, strict: bool) -> Result<String, String> {
+    let paths = command.split('\'').skip(1).step_by(2);
+    if command.starts_with("[ ! -e ") {
+        let saved = saved.lock().unwrap();
+        let found: Vec<_> = paths.filter(|path| saved.contains(*path)).collect();
+        return Ok(found.join("\n"));
+    }
+    if command.starts_with("rm -f -- ") {
+        let paths: Vec<_> = paths.collect();
+        saved
+            .lock()
+            .unwrap()
+            .retain(|path| !paths.contains(&path.as_str()));
+        return Ok(String::new());
+    }
+    if strict && command.contains("security.configexport") {
+        return Ok("sys db security.configexport {\n    value \"false\"\n}\n".to_owned());
+    }
     let save = |path: String| saved.lock().unwrap().insert(path);
-    if let Some(rest) = command.strip_prefix("tmsh save sys config file ") {
+    if let Some(rest) = command.strip_prefix("tmsh -q -c 'save sys config file ") {
         let name = rest.split(' ').next().unwrap();
-        save(format!("/var/local/scf/{name}.scf"));
-        save(format!("/var/local/scf/{name}.scf.tar"));
+        save(format!("/var/local/scf/{name}"));
+        save(format!("/var/local/scf/{name}.tar"));
         Ok("Saving running configuration...\n".to_owned())
-    } else if let Some(name) = command.strip_prefix("tmsh save sys ucs ") {
+    } else if let Some(name) = command.strip_prefix(&format!("tmsh -q -c '{SAVE_UCS}")) {
+        let name = name.trim_end_matches('\'');
         save(format!("/var/local/ucs/{name}.ucs"));
         Ok("Saving active configuration...\n".to_owned())
     } else {
@@ -162,7 +204,12 @@ impl server::Handler for Client {
     ) -> Result<(), Error> {
         let command = String::from_utf8_lossy(command).into_owned();
         session.channel_success(channel)?;
-        match run(&command, &self.saved) {
+        if command == "tmsh -q" {
+            // It reads its input.
+            self.commands.lock().unwrap().push(command);
+            return Ok(());
+        }
+        match run(&command, &self.saved, self.strict) {
             Ok(output) => {
                 session.data(channel, output)?;
                 session.exit_status_request(channel, 0)?;
@@ -173,6 +220,29 @@ impl server::Handler for Client {
             }
         }
         self.commands.lock().unwrap().push(command);
+        session.eof(channel)?;
+        session.close(channel)
+    }
+
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Error> {
+        // SFTP reads its own channel.
+        if !self.channels.contains_key(&channel) {
+            return Ok(());
+        }
+        let input = String::from_utf8_lossy(data).into_owned();
+        let secret = format!(" passphrase \"{PASSPHRASE}\"\n");
+        if let Some(save) = input.strip_suffix(&secret) {
+            let name = save.strip_prefix(SAVE_UCS).unwrap();
+            let path = format!("/var/local/ucs/{name}.ucs");
+            self.saved.lock().unwrap().insert(path);
+        }
+        self.inputs.lock().unwrap().push(input);
+        session.exit_status_request(channel, 0)?;
         session.eof(channel)?;
         session.close(channel)
     }
@@ -188,6 +258,7 @@ impl server::Handler for Client {
         session.channel_success(channel)?;
         let files = Files {
             saved: Arc::clone(&self.saved),
+            encrypted: !self.inputs.lock().unwrap().is_empty(),
             open: Vec::new(),
         };
         russh_sftp::server::run(stream, files).await;
@@ -198,6 +269,7 @@ impl server::Handler for Client {
 /// Serves the artefacts that `tmsh save` wrote.
 struct Files {
     saved: Saved,
+    encrypted: bool,
     open: Vec<u8>,
 }
 
@@ -242,7 +314,11 @@ impl russh_sftp::server::Handler for Files {
         self.open = if path.starts_with("/var/local/scf/") {
             super::CHECKOUT.as_bytes().to_vec()
         } else if path.starts_with("/var/local/ucs/") {
-            checkout_ucs()
+            if self.encrypted {
+                encrypted_ucs()
+            } else {
+                checkout_ucs()
+            }
         } else {
             return Err(StatusCode::NoSuchFile);
         };

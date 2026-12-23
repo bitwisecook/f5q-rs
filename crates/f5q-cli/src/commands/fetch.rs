@@ -15,6 +15,7 @@ use jiff::Timestamp;
 use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials, xdg_cache_dir};
 use super::remote::{rest, ssh};
 use bigip_control::files::ssh_collection::Collect;
+use bigip_control::secret::SecretValue;
 use bigip_control::{Call, Class, Delivery};
 
 /// Parameters for [`run_fetch`].
@@ -26,6 +27,7 @@ pub struct FetchArgs<'a> {
     pub ssh_port: Option<u16>,
     pub transport: &'a str,
     pub fmt: &'a str,
+    pub passphrase_env: Option<&'a str>,
     pub insecure: bool,
     pub timeout: f64,
     pub output: Option<&'a str>,
@@ -46,6 +48,13 @@ struct FetchResult {
 /// Run `f5 fetch`, returning the process exit code (0 / 2).
 #[must_use]
 pub fn run_fetch(args: &FetchArgs) -> u8 {
+    let passphrase = match passphrase(args) {
+        Ok(passphrase) => passphrase,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 2;
+        }
+    };
     let creds = match resolve_credentials(&ResolveOptions {
         host: args.host,
         user: args.user,
@@ -61,7 +70,7 @@ pub fn run_fetch(args: &FetchArgs) -> u8 {
         }
     };
 
-    let result = match fetch_scf(&creds, args) {
+    let result = match fetch_scf(&creds, args, passphrase.as_ref()) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: fetch failed: {e}");
@@ -99,16 +108,34 @@ pub fn run_fetch(args: &FetchArgs) -> u8 {
     0
 }
 
+/// The passphrase for the UCS, before a login.
+fn passphrase(args: &FetchArgs) -> Result<Option<SecretValue>, String> {
+    let Some(name) = args.passphrase_env else {
+        return Ok(None);
+    };
+    if args.fmt != "ucs" {
+        return Err("--passphrase-env is only for --format ucs".to_owned());
+    }
+    match std::env::var(name) {
+        Ok(text) if !text.is_empty() => Ok(Some(SecretValue::from(text))),
+        _ => Err(format!("{name} has no passphrase")),
+    }
+}
+
 /// Why REST gives no configuration.
 const REST_REFUSED: &str = "live iControl REST mutation is disabled: it would save \
     the running configuration to make a UCS. Use --transport ssh.";
 
 /// Dispatch the transport. `auto` uses SSH only when the REST port did not
 /// answer, so a refusal of the device is not hidden by a second login.
-fn fetch_scf(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, String> {
+fn fetch_scf(
+    creds: &Credentials,
+    args: &FetchArgs,
+    passphrase: Option<&SecretValue>,
+) -> Result<FetchResult, String> {
     match args.transport {
-        "ssh" => via_ssh(creds, args),
-        "auto" if !rest_answers(creds, args)? => via_ssh(creds, args),
+        "ssh" => via_ssh(creds, args, passphrase),
+        "auto" if !rest_answers(creds, args)? => via_ssh(creds, args, passphrase),
         _ => Err(REST_REFUSED.to_owned()),
     }
 }
@@ -143,7 +170,11 @@ fn fetch_artefact_name(fetched_at: Timestamp) -> String {
 }
 
 /// The SSH flow. A UCS-only fetch takes the SCF from the archive.
-fn via_ssh(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, String> {
+fn via_ssh(
+    creds: &Credentials,
+    args: &FetchArgs,
+    passphrase: Option<&SecretValue>,
+) -> Result<FetchResult, String> {
     let fetched_at = Timestamp::now();
     let name = fetch_artefact_name(fetched_at);
     let collect = match args.fmt {
@@ -151,7 +182,7 @@ fn via_ssh(creds: &Credentials, args: &FetchArgs) -> Result<FetchResult, String>
         "both" => Collect::Both,
         _ => Collect::Scf,
     };
-    let collected = ssh::fetch(creds, collect, args.timeout, &name)?;
+    let collected = ssh::fetch(creds, collect, passphrase, args.timeout, &name)?;
     Ok(FetchResult {
         host: creds.host.clone(),
         transport: "ssh".to_owned(),

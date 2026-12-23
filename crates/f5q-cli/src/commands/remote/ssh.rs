@@ -10,7 +10,8 @@ use std::time::Duration;
 use bigip_control::Call;
 use bigip_control::credential::CredentialSlot;
 use bigip_control::files::ssh_collection::{self, Collect, Collected, UcsName};
-use bigip_control::transport::ssh::{Ssh, SshConnection};
+use bigip_control::secret::SecretValue;
+use bigip_control::transport::ssh::{Ssh, SshConnection, SshError};
 
 use super::auth::{Credentials, xdg_config_dir};
 use super::rest::authority;
@@ -44,6 +45,7 @@ fn connection(credentials: &Credentials) -> SshConnection {
 pub fn fetch(
     credentials: &Credentials,
     collect: Collect,
+    passphrase: Option<&SecretValue>,
     timeout: f64,
     name: &str,
 ) -> Result<Collected, String> {
@@ -52,6 +54,15 @@ pub fn fetch(
         .then(|| Duration::try_from_secs_f64(timeout))
         .transpose()
         .map_err(|error| error.to_string())?;
-    ssh_collection::fetch(&connection(credentials), collect, &name, limit)
-        .map_err(|error| bigip_control::Report::new(&error).to_string())
+    ssh_collection::fetch(&connection(credentials), collect, &name, passphrase, limit).map_err(
+        |error| {
+            let report = bigip_control::Report::new(&error);
+            match error {
+                SshError::ExportForbidden => {
+                    format!("{report}: use --format ucs and --passphrase-env")
+                }
+                _ => report.to_string(),
+            }
+        },
+    )
 }

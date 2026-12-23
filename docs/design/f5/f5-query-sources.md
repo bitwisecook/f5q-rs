@@ -72,7 +72,7 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 
 `F5_USER` and `F5_PASSWORD` work as they do for `fetch`. An address with a password is refused, because other users of the computer can see the command line. REST checks the certificate of the device unless `--insecure` is given. `fetch`, `pull` and `profile` do not check it by default. The SSH user must be able to run `tmsh`.
 
-- **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind, and each tmsh read is a new SSH login. For such queries use `fetch --transport ssh` and query the file.
+- **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
 - **What is missing.** A kind that the device does not have gives an empty container and a warning. A field that the view holds without its structure gives a warning that names it.
 - **Repeated definitions.** BIG-IP merges two definitions of one object in a file. F5Q does not do that yet: it uses the values of the first one and gives a warning. The links of all of them count, so `cleanup` keeps what a later definition uses.
@@ -114,7 +114,15 @@ A path without `[]`, such as `.sys.dns`, names the container and reads nothing f
 
 `fetch` uses `auto` unless told otherwise. If the REST port answers, `auto` stops with exit 2, because a UCS save over REST is a change that no lab record qualifies. It tries SSH only if the REST port does not answer. Use `--transport ssh`. That transport deletes its files from the device after the copy.
 
-`fetch` cannot give a passphrase. A device with `security.configexport` set to `false`, which is the default on 21.1, permits no export without one, and `fetch` ends with exit 2. The account also needs a bash login shell. Both need a change in the control SDK.
+A passphrase is supported for a UCS, and not for an SCF. A device with `security.configexport` set to `false`, which is the default on 21.1, permits no export without one, and `fetch` then ends with exit 2. Name an environment variable that has the passphrase:
+
+```bash
+read -rs UCS_PASSPHRASE && export UCS_PASSPHRASE
+f5 fetch --transport ssh --format ucs --passphrase-env UCS_PASSPHRASE -o bundle --host bigip.example --user admin
+F5_UCS_PASSPHRASE=$UCS_PASSPHRASE f5 query '.ltm.pool[].name' bundle/config.ucs
+```
+
+`config.ucs` is encrypted. `config.scf` next to it is not: `fetch` writes the text of the configuration for each format. The passphrase goes to the input of tmsh, and is not in a command or in an error. The login shell of the account can be bash or tmsh.
 
 The SSH client offers `ecdh-sha2-nistp256` and `ecdh-sha2-nistp384`, which are the only key exchanges of a guest in FIPS mode. `a_fips_device_answers_over_ssh` checks this against a server with only those two.
 
