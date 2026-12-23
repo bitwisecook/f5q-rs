@@ -596,12 +596,6 @@ fn an_archive_and_a_device_give_the_same_projection() {
     assert_eq!(
         Vec::from_iter(only_rest),
         [
-            r#".ltm.node[] connection-limit "0""#,
-            r#".ltm.pool[] allow-nat "yes""#,
-            r#".ltm.pool[] min-active-members "0""#,
-            r#".ltm.pool[].members[] connection-limit "0""#,
-            r#".ltm.pool[].members[] rate-limit "disabled""#,
-            r#".ltm.virtual[] address-status "yes""#,
             r#".ltm.virtual[] auto-lasthop "default""#,
             r#".ltm.virtual[] mask "255.255.255.255""#,
             r#".ltm.virtual[] translate-address "enabled""#,

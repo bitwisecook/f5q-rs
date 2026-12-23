@@ -61,3 +61,14 @@ fn projection() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn the_first_definition_of_an_object_counts_whole() {
+    let text = "ltm pool /Common/p {\n    description one\n    monitor /Common/a\n}\n\
+                ltm pool /Common/p {\n    description two\n    slow-ramp-time 5\n}\n";
+    let root = Root::bigip("bigip.conf", text.to_owned(), "Common");
+    let query = r#"[.ltm.pool[] | [.description, .monitor, ."slow-ramp-time"]]"#;
+    let values = evaluate(&parse_query(query).unwrap(), &mut EvalContext::new(root)).unwrap();
+    let output: J = serde_json::from_str(&render(&values, "json").unwrap()).unwrap();
+    assert_eq!(output, serde_json::json!([[["one", "/Common/a", ""]]]));
+}

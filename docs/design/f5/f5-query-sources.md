@@ -56,9 +56,9 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 | `absent` | The source does not state the field, and the catalogue does not describe it. |
 | `unstructured` | REST gave the field, and the view has its values without their keys. F5Q also warns about it. |
 
-`an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in nine fields, because it states a value that the catalogue does not know as the default. The archive then gives `absent`, and REST gives `stated`:
+`an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in three fields, because it states a value that the catalogue does not know as the default. The archive then gives `absent`, and REST gives `stated`:
 
-`ltm node connection-limit`, `ltm pool allow-nat`, `ltm pool min-active-members`, `ltm pool members connection-limit`, `ltm pool members rate-limit`, `ltm virtual address-status`, `ltm virtual auto-lasthop`, `ltm virtual mask` and `ltm virtual translate-address`.
+`ltm virtual auto-lasthop`, `ltm virtual mask` and `ltm virtual translate-address`.
 
 `tmsh-read` also separates its states. It gives `present`, `unknown` or an error, with a revision hash. `unknown` means that the answer does not prove the value. A field that `tmsh-read` cannot read, such as the description of a pool, is an error with exit 2. An object that is not there is an error with exit 2.
 
@@ -132,7 +132,7 @@ The loopback replies are synthetic apart from one `tmsh list` excerpt. These che
 | `tmsh-read` over SSH and over REST for a virtual server, pool and iRule | A guest in FIPS mode, an account that can run tmsh on both carriers | SSH connects. Both give the same value and revision. A missing name gives exit 2 and code `01020036`. |
 | `fetch --transport ssh --format both`, then the queries in `sources.rs` on `config.scf` and `config.ucs` | A guest in FIPS mode, administrator, permission to save an SCF and a UCS | The two files give the same answers for the objects in both. No `f5_fetch_*` file stays under `/var/local`. |
 | `pull pool` for a pool with members | Any guest, read-only account with REST access, one pool with two members and a description | The stanza has both members with their addresses, and the description |
-| The queries in `sources.rs` on `rest://`, `tmsh://` and the SCF of one guest | Any guest, a scratch partition with the objects in `checkout.conf` | The same answers, apart from the nine fields that [Field states](#field-states) names |
+| The queries in `sources.rs` on `rest://`, `tmsh://` and the SCF of one guest | Any guest, a scratch partition with the objects in `checkout.conf` | The same answers, apart from the three fields that [Field states](#field-states) names |
 | `.ltm.monitor[]` and `.ltm.profile[]` on `tmsh://` | A guest with only LTM provisioned | The answers match the SCF. A kind that the version does not have gives a warning and exit 0. |
 | `tmsh list ltm virtual all-properties` from `/Common` and from another partition, to `query` on stdin | Any guest, a virtual server in each partition | Names and pool links have the right partition |
 | `query` on a real QKView | A QKView from any guest | The same answers as the SCF for the configuration in both |

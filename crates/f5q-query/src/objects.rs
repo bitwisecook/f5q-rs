@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use bigip_adaptor::codec::archive::OpenedArchive;
-use bigip_adaptor::{Batch, Native, Read, ReadPlan, Source as _, assemble};
+use bigip_adaptor::{Read, ReadPlan, Source as _, assemble};
 use bigip_archive::ConfigSet;
 use bigip_archive::open::{Format, Limits, Options};
 use bigip_call::Call;
@@ -121,13 +121,13 @@ impl Objects {
             kinds: [Kind::new("ltm virtual")].into(),
             ..ReadPlan::default()
         };
-        let mut batch = OpenedArchive(set)
+        let batch = OpenedArchive(set)
             .read(&Call::new(), &plan)
             .expect("an open archive gives its objects");
-        first_definitions(&mut batch);
         let complete = batch.complete;
-        let view = assemble("archive", batch, &Read::kind("ltm virtual"))
-            .expect("each object is there once, and the kind is in the catalogue");
+        let view = assemble("archive", batch, &Read::kind("ltm virtual")).expect(
+            "the view keeps one definition of each object, and the kind is in the catalogue",
+        );
         let reader = Reader::text();
         for object in view.objects().filter(|object| object.parent().is_none()) {
             let Some(kind) = projected(object.kind().as_str()) else {
@@ -244,16 +244,6 @@ fn starts(set: &ConfigSet) -> HashMap<String, usize> {
         position += heading + file.text().unwrap_or_default().trim_end().len() + 2;
     }
     starts
-}
-
-/// Keeps the first definition of an object that the configuration has more than
-/// once, as [`crate::view::read_view`] does. The view of the adaptor would have
-/// the place of the first and the fields of the last.
-fn first_definitions(batch: &mut Batch) {
-    let mut seen = HashSet::new();
-    batch
-        .inputs
-        .retain(|Native { input, .. }| seen.insert((input.kind.clone(), input.name.clone())));
 }
 
 /// The objects of the projected kinds that the catalogue does not describe,

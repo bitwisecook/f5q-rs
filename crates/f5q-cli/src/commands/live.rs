@@ -331,7 +331,7 @@ mod tests {
         ];
         assert_eq!(
             states(Err(pool), "pool", &fields),
-            json!([["stated", "default", "unset", "absent"]])
+            json!([["stated", "default", "unset", "default"]])
         );
         let item = json!({
             "name": "p", "fullPath": "/Common/p", "monitor": "/Common/http",
@@ -340,8 +340,17 @@ mod tests {
         let rest = || Ok(canned::rest("ltm pool", &item));
         assert_eq!(
             states(rest(), "pool", &fields),
-            json!([["stated", "default", "unset", "stated"]])
+            json!([["stated", "default", "unset", "default"]])
         );
+        // The catalogue has no default for this one, because it depends on the
+        // address.
+        let web = "ltm virtual /Common/v { }\n";
+        assert_eq!(states(Err(web), "virtual", &["mask"]), json!([["absent"]]));
+        let item = json!({
+            "name": "v", "fullPath": "/Common/v", "mask": "255.255.255.255",
+        });
+        let web = canned::rest("ltm virtual", &item);
+        assert_eq!(states(Ok(web), "virtual", &["mask"]), json!([["stated"]]));
         let query = ".ltm.pool[].\"load-balancing-mode\"";
         assert_eq!(answer(rest(), query), answer(Err(pool), query));
 

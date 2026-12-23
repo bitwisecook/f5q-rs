@@ -36,7 +36,7 @@
           "translate-address": "enabled",
           "translate-port": "",
           "state": "",
-          "address-status": "yes",
+          "address-status": "",
           "auto-discovery": "",
           "cmp-enabled": "",
           "eviction-protected": "",
@@ -95,7 +95,7 @@
           "translate-address": "enabled",
           "translate-port": "",
           "state": "disabled",
-          "address-status": "yes",
+          "address-status": "",
           "auto-discovery": "",
           "cmp-enabled": "",
           "eviction-protected": "",
@@ -156,7 +156,7 @@
           "translate-address": "enabled",
           "translate-port": "",
           "state": "disabled",
-          "address-status": "yes",
+          "address-status": "",
           "auto-discovery": "",
           "cmp-enabled": "",
           "eviction-protected": "",
@@ -380,195 +380,7 @@
   },
   {
     "query": ".ltm.pool[]",
-    "rest": [
-      {
-        "kind": "ltm pool",
-        "full-path": "/Shop/blue",
-        "fields": {
-          "name": "blue",
-          "full-path": "/Shop/blue",
-          "module": "ltm",
-          "monitor": "min 1 of { /Common/checkout_http /Common/tcp }",
-          "load-balancing-mode": "least-connections-member",
-          "members": [
-            {
-              "kind": "ltm pool-member",
-              "full-path": "/Common/web1:8443",
-              "fields": {
-                "name": "/Common/web1:8443",
-                "address": "10.3.29.10",
-                "port": 0,
-                "monitor": "",
-                "description": "",
-                "state": "",
-                "ratio": "2",
-                "priority-group": "10",
-                "connection-limit": "0",
-                "rate-limit": "disabled"
-              }
-            },
-            {
-              "kind": "ltm pool-member",
-              "full-path": "/Common/web2:8443",
-              "fields": {
-                "name": "/Common/web2:8443",
-                "address": "10.3.29.11",
-                "port": 0,
-                "monitor": "",
-                "description": "",
-                "state": "",
-                "ratio": "",
-                "priority-group": "",
-                "connection-limit": "0",
-                "rate-limit": "disabled"
-              }
-            },
-            {
-              "kind": "ltm pool-member",
-              "full-path": "/Shop/2001:db8::99%5.8443",
-              "fields": {
-                "name": "/Shop/2001:db8::99%5.8443",
-                "address": "2001:db8::99%5",
-                "port": 0,
-                "monitor": "",
-                "description": "",
-                "state": "",
-                "ratio": "",
-                "priority-group": "",
-                "connection-limit": "0",
-                "rate-limit": "disabled"
-              }
-            }
-          ],
-          "description": "Checkout \"blue\" (live?)",
-          "min-active-members": "0",
-          "min-up-members": "",
-          "service-down-action": "",
-          "slow-ramp-time": "",
-          "allow-snat": "",
-          "allow-nat": "yes",
-          "reselect-tries": "",
-          "queue-depth-limit": "",
-          "queue-time-limit": "",
-          "connection-limit": "",
-          "rate-limit": "",
-          "ratio": "",
-          "down-interval": "",
-          "interval": "",
-          "min-up-members-action": "",
-          "min-up-members-checking": "",
-          "ip-tos-to-client": "",
-          "ip-tos-to-server": "",
-          "link-qos-to-client": "",
-          "link-qos-to-server": "",
-          "gateway-failsafe-device": "",
-          "ignore-persisted-weight": "",
-          "inherit-profile": "",
-          "queue-on-connection-limit": "",
-          "address-family": "",
-          "autopopulate": "",
-          "profiles": []
-        }
-      },
-      {
-        "kind": "ltm pool",
-        "full-path": "/Shop/green",
-        "fields": {
-          "name": "green",
-          "full-path": "/Shop/green",
-          "module": "ltm",
-          "monitor": "/Common/checkout_http and /Common/tcp",
-          "load-balancing-mode": "",
-          "members": [
-            {
-              "kind": "ltm pool-member",
-              "full-path": "/Shop/v6:8443",
-              "fields": {
-                "name": "/Shop/v6:8443",
-                "address": "2001:db8::11%5",
-                "port": 0,
-                "monitor": "",
-                "description": "",
-                "state": "",
-                "ratio": "",
-                "priority-group": "",
-                "connection-limit": "0",
-                "rate-limit": "disabled"
-              }
-            }
-          ],
-          "description": "",
-          "min-active-members": "0",
-          "min-up-members": "",
-          "service-down-action": "",
-          "slow-ramp-time": "",
-          "allow-snat": "",
-          "allow-nat": "yes",
-          "reselect-tries": "",
-          "queue-depth-limit": "",
-          "queue-time-limit": "",
-          "connection-limit": "",
-          "rate-limit": "",
-          "ratio": "",
-          "down-interval": "",
-          "interval": "",
-          "min-up-members-action": "",
-          "min-up-members-checking": "",
-          "ip-tos-to-client": "",
-          "ip-tos-to-server": "",
-          "link-qos-to-client": "",
-          "link-qos-to-server": "",
-          "gateway-failsafe-device": "",
-          "ignore-persisted-weight": "",
-          "inherit-profile": "",
-          "queue-on-connection-limit": "",
-          "address-family": "",
-          "autopopulate": "",
-          "profiles": []
-        }
-      },
-      {
-        "kind": "ltm pool",
-        "full-path": "/Shop/images",
-        "fields": {
-          "name": "images",
-          "full-path": "/Shop/images",
-          "module": "ltm",
-          "monitor": "",
-          "load-balancing-mode": "",
-          "members": [],
-          "description": "",
-          "min-active-members": "0",
-          "min-up-members": "",
-          "service-down-action": "",
-          "slow-ramp-time": "",
-          "allow-snat": "",
-          "allow-nat": "yes",
-          "reselect-tries": "",
-          "queue-depth-limit": "",
-          "queue-time-limit": "",
-          "connection-limit": "",
-          "rate-limit": "",
-          "ratio": "",
-          "down-interval": "",
-          "interval": "",
-          "min-up-members-action": "",
-          "min-up-members-checking": "",
-          "ip-tos-to-client": "",
-          "ip-tos-to-server": "",
-          "link-qos-to-client": "",
-          "link-qos-to-server": "",
-          "gateway-failsafe-device": "",
-          "ignore-persisted-weight": "",
-          "inherit-profile": "",
-          "queue-on-connection-limit": "",
-          "address-family": "",
-          "autopopulate": "",
-          "profiles": []
-        }
-      }
-    ],
-    "tmsh": [
+    "output": [
       {
         "kind": "ltm pool",
         "full-path": "/Shop/blue",
@@ -759,57 +571,7 @@
   },
   {
     "query": ".ltm.node[]",
-    "rest": [
-      {
-        "kind": "ltm node",
-        "full-path": "/Common/web1",
-        "fields": {
-          "name": "web1",
-          "full-path": "/Common/web1",
-          "address": "10.3.29.10",
-          "description": "",
-          "monitor": "",
-          "state": "",
-          "connection-limit": "0",
-          "rate-limit": "",
-          "ratio": "",
-          "fqdn": ""
-        }
-      },
-      {
-        "kind": "ltm node",
-        "full-path": "/Common/web2",
-        "fields": {
-          "name": "web2",
-          "full-path": "/Common/web2",
-          "address": "10.3.29.11",
-          "description": "second \"spare\" server",
-          "monitor": "/Common/icmp",
-          "state": "",
-          "connection-limit": "0",
-          "rate-limit": "",
-          "ratio": "",
-          "fqdn": ""
-        }
-      },
-      {
-        "kind": "ltm node",
-        "full-path": "/Shop/v6",
-        "fields": {
-          "name": "v6",
-          "full-path": "/Shop/v6",
-          "address": "2001:db8::11%5",
-          "description": "",
-          "monitor": "",
-          "state": "",
-          "connection-limit": "0",
-          "rate-limit": "",
-          "ratio": "",
-          "fqdn": ""
-        }
-      }
-    ],
-    "tmsh": [
+    "output": [
       {
         "kind": "ltm node",
         "full-path": "/Common/web1",
