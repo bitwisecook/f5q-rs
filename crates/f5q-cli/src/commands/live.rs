@@ -422,6 +422,36 @@ mod tests {
         assert_eq!(answer(Ok(rest), query), expected);
     }
 
+    #[test]
+    fn a_setting_that_is_not_used_is_empty_over_tmsh() {
+        let text = "ltm policy Shop/paths {\n rules {\n new {\n actions none\n conditions {\n 0 {\n \
+             http-uri\n path\n starts-with\n values { /new }\n tm-name none\n }\n }\n ordinal 1\n }\n }\n}\n";
+        let query =
+            ".ltm.policy[].rules[] | [.actions, (.conditions[] | [.name, .\"case-insensitive\"])]";
+        let expected = json!([[[], ["", true]]]);
+        assert_eq!(
+            answer(Ok(canned::tmsh("ltm policy", text)), query),
+            expected
+        );
+        let sensitive = text.replace(" tm-name none", " case-sensitive");
+        let query = ".ltm.policy[].rules[].conditions[].\"case-insensitive\"";
+        for (text, expected) in [(text, true), (&sensitive, false)] {
+            let text = text.replace("Shop/", "/Shop/");
+            assert_eq!(answer(Err(&text), query), json!([expected]));
+        }
+        let node = |fqdn: &str| {
+            let text = format!("ltm node Common/n {{\n address 192.0.2.1\n fqdn {fqdn}\n}}\n");
+            canned::tmsh("ltm node", &text)
+        };
+        for fqdn in ["none", "{\n address-family ipv4\n name none\n }"] {
+            assert_eq!(
+                answer(Ok(node(fqdn)), ".ltm.node[].fqdn"),
+                json!([""]),
+                "{fqdn}"
+            );
+        }
+    }
+
     /// The catalogue has these lists as text, so the view keeps their JSON.
     #[test]
     fn a_rest_list_is_the_same_as_in_text() {

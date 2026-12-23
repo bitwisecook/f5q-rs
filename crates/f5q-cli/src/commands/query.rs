@@ -879,6 +879,10 @@ pub fn run_query_verb(
     // `sources` yet are skipped by the per-file loop's source check.
     let n_sources = sources.len() + side_inputs.len();
 
+    for (_, text) in &sources {
+        super::warn_of_repeated(&f5q_query::view::repeated_definitions(text));
+    }
+
     let mut query_opts = QueryOptions {
         names: resolved_names,
         partitions: resolved_partitions,

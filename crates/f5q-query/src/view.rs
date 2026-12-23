@@ -7,7 +7,8 @@
 //! an archive, iControl REST and tmsh give the same graph for the same
 //! configuration.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bigip_conf::graph::{registry_kind, top};
 use bigip_conf_tree::objects::{analyse_code, read_objects};
@@ -16,6 +17,7 @@ use bigip_object::{Coverage, Input, Object, Schema, Via, View};
 use tcl_registry::bigip::reference_targets;
 
 use crate::facts::{kebab, native_inputs};
+use crate::projection::MODULE_NAMES;
 
 /// Configuration text, with the partition of a name that has none.
 #[derive(Clone, Copy, Debug)]
@@ -71,11 +73,11 @@ pub(crate) enum Direction {
 #[derive(Clone, Debug)]
 pub struct ObjectGraph(View);
 
-/// Reads text sources into one view, and names what it left out.
+/// Reads text sources into one view, and names each repeated definition.
 ///
 /// The second list has each object that an earlier source, or an earlier
-/// stanza, already defined. A view holds an object once, so the first
-/// definition stays.
+/// stanza, already defined. A view holds an object once, with the values of its
+/// first definition.
 #[must_use]
 pub fn read_view(sources: &[TextSource<'_>]) -> (View, Vec<String>) {
     let sources: Vec<_> = sources.iter().copied().map(GraphSource::Text).collect();
@@ -118,20 +120,59 @@ fn build(schema: &Schema, coverage: Coverage, inputs: Vec<Input>) -> View {
         .expect("each object is there once, and the reader gives only its own links")
 }
 
-/// The first definition of each object and of each part.
+/// Each object once, with the values of its first definition and the links of
+/// all of them. BIG-IP merges the definitions, so what a later one names is in
+/// use.
 fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
-    let mut seen = HashSet::new();
-    let mut kept = Vec::with_capacity(inputs.len());
+    let mut places = HashMap::new();
+    let mut kept: Vec<Input> = Vec::with_capacity(inputs.len());
     for mut input in inputs {
-        if !seen.insert((input.kind.clone(), input.name.clone())) {
-            let name = input.name.as_deref().unwrap_or_default();
-            repeated.push(format!("{} {name}", input.kind).trim_end().to_owned());
-            continue;
+        match places.entry((input.kind.clone(), input.name.clone())) {
+            Entry::Occupied(place) => {
+                let name = input.name.as_deref().unwrap_or_default();
+                repeated.push(format!("{} {name}", input.kind).trim_end().to_owned());
+                absorb(&mut kept[*place.get()], input);
+            }
+            Entry::Vacant(place) => {
+                place.insert(kept.len());
+                input.parts = distinct(input.parts, repeated);
+                kept.push(input);
+            }
         }
-        input.parts = distinct(input.parts, repeated);
-        kept.push(input);
     }
     kept
+}
+
+/// Adds the parts of `other`, and its values as text that can name an object.
+fn absorb(kept: &mut Input, other: Input) {
+    kept.unread.extend(other.unread);
+    kept.unread.extend(other.words.into_values());
+    kept.unread.extend(other.lists.into_values().flatten());
+    kept.unread.extend(other.code);
+    for part in other.parts {
+        let same = |old: &&mut Input| old.kind == part.kind && old.name == part.name;
+        match kept.parts.iter_mut().find(same) {
+            Some(old) => absorb(old, part),
+            None => kept.parts.push(part),
+        }
+    }
+}
+
+/// The objects that the text defines more than one time.
+#[must_use]
+pub fn repeated_definitions(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let headers = tmsh::stanzas(text)
+        .0
+        .into_iter()
+        .map(|stanza| stanza.header);
+    headers
+        .map(|header| tmsh::words(&header).join(" "))
+        .filter(|header| {
+            let module = header.split(' ').next().unwrap_or_default();
+            MODULE_NAMES.contains(&module) && !seen.insert(header.clone())
+        })
+        .collect()
 }
 
 /// What an object uses. The view finds the names in a field that the catalogue

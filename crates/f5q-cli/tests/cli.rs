@@ -250,3 +250,25 @@ fn completion_registers_the_installed_name() {
     assert!(script.contains("complete -F _f5 "), "{script}");
     assert!(!script.contains("_f5-query"), "{script}");
 }
+
+/// BIG-IP merges the two definitions, so the pool and both profiles are in use.
+#[test]
+fn cleanup_keeps_what_a_second_definition_uses() {
+    let input = fixtures_dir().join("repeated-definitions.conf");
+    let input = input.to_str().unwrap();
+    let script = String::from_utf8(run_f5(&["cleanup", input])).unwrap();
+    let deletes: Vec<_> = script.lines().filter(|l| l.starts_with("delete")).collect();
+    assert_eq!(deletes, ["delete ltm pool /Shop/spare"]);
+
+    let query = Command::new(env!("CARGO_BIN_EXE_f5-query"))
+        .args(["query", ".ltm.virtual[] | refs(.)", input])
+        .output()
+        .unwrap();
+    let warning = String::from_utf8(query.stderr).unwrap();
+    assert!(warning.contains("1 repeated definition(s), the first is ltm virtual /Shop/web"));
+    let refs = String::from_utf8(query.stdout).unwrap();
+    assert!(
+        refs.contains("/Shop/blue") && refs.contains("/Shop/http"),
+        "{refs}"
+    );
+}

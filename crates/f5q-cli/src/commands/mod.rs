@@ -96,13 +96,20 @@ pub(crate) fn object_view(loaded: &[bigip_conf::input::LoadedConfig]) -> bigip_o
         })
         .collect();
     let (view, repeated) = f5q_query::view::read_view(&sources);
+    warn_of_repeated(&repeated);
+    view
+}
+
+/// BIG-IP merges the definitions of an object in one file. The view does not.
+#[cfg(feature = "cli")]
+pub(crate) fn warn_of_repeated(repeated: &[String]) {
     if let Some(first) = repeated.first() {
         eprintln!(
-            "warning: {} repeated definition(s) ignored, the first is {first}",
+            "warning: {} repeated definition(s), the first is {first}: only the values of the \
+             first definition of an object are used",
             repeated.len()
         );
     }
-    view
 }
 
 /// The `(file, text)` pairs that [`object_view`] read.

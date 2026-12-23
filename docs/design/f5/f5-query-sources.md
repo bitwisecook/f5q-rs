@@ -75,6 +75,7 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind, and each tmsh read is a new SSH login. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
 - **What is missing.** A kind that the device does not have gives an empty container and a warning. A field that the view holds without its structure gives a warning that names it.
+- **Repeated definitions.** BIG-IP merges two definitions of one object in a file. F5Q does not do that yet: it uses the values of the first one and gives a warning. The links of all of them count, so `cleanup` keeps what a later definition uses.
 - **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
 ### Queries that walk the links

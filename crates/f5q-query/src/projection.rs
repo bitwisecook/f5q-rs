@@ -156,7 +156,7 @@ pub fn root_container(root: &Rc<Root>) -> Value {
 // Module / kind tables
 
 /// The module names exposed at `<root>`.
-const MODULE_NAMES: &[&str] = &[
+pub(crate) const MODULE_NAMES: &[&str] = &[
     "ltm",
     "net",
     "sys",
@@ -1619,6 +1619,17 @@ fn first_text(facts: &Facts<'_>, names: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+/// A condition ignores case by default. A saved configuration leaves that out.
+fn case_insensitive(facts: &Facts<'_>) -> Cell {
+    match flag(facts, "case-sensitive") {
+        (Value::Bool(true), status) => (Value::Bool(false), status),
+        _ => match flag(facts, "case-insensitive") {
+            (_, FieldStatus::Absent) => (Value::Bool(true), FieldStatus::Default),
+            stated => stated,
+        },
+    }
+}
+
 fn policy_condition(index: i64, facts: &Facts<'_>) -> Value {
     let mut fields = Fields::default();
     fields.put("index", stated(Value::Int(index)));
@@ -1643,7 +1654,7 @@ fn policy_condition(index: i64, facts: &Facts<'_>) -> Value {
         stated(Value::Str(first_text(facts, &["name", "tm-name"]))),
     );
     fields.put("negate", flag(facts, "not"));
-    fields.put("case-insensitive", flag(facts, "case-insensitive"));
+    fields.put("case-insensitive", case_insensitive(facts));
     fields.put(
         "event",
         stated(Value::Str(keyword(facts, POLICY_EVENTS, false))),

@@ -394,10 +394,15 @@ impl<'v> Facts<'v> {
             } => (*object, *observation, *known, *stanza),
             Body::Settings { settings, .. } => {
                 let stated = settings.iter().rev().find(|(key, _)| key == name);
-                return stated.map_or_else(
-                    || Fact::nothing(FieldStatus::Absent),
-                    |(_, value)| Fact::text(value),
-                );
+                return match stated {
+                    None => Fact::nothing(FieldStatus::Absent),
+                    Some((_, value))
+                        if self.reader.carrier == Carrier::Tmsh && value.trim() == "none" =>
+                    {
+                        Fact::nothing(FieldStatus::Unset)
+                    }
+                    Some((_, value)) => Fact::text(value),
+                };
             }
         };
         let field = known.and_then(|known| {
