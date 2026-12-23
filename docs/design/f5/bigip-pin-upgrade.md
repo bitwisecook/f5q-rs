@@ -10,14 +10,14 @@ F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-co
 | --- | --- | --- | --- |
 | bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-control-rs |
 | bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `552a1a0` | `bigip-shared-object-v3`, through bigip-control-rs |
-| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `9c34dec` | `bigip-shared-object-v2` |
+| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `96d029e` | `bigip-shared-object-v3` |
 | bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `28838df3` | `bigip-control-v1` |
 
-`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-control-rs, and ignores the ones that bigip-conf-rs names. `bigip-shared-object-v2` of bigip-conf-rs still names the older tree tag. It builds with the newer one, which the SDK needs.
+`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-control-rs, and ignores the ones that bigip-conf-rs names. At the revisions above, both name the same tags.
 
 ## Order
 
-1. **bigip-conf-rs.** Done: `bigip-shared-object-v2` is `9c34dec`.
+1. **bigip-conf-rs.** Done: `bigip-shared-object-v3` is `96d029e`.
 2. **bigip-control-rs.** Done: `bigip-control-v1` is `28838df3`.
 3. **f5q-rs.** Run the checks below from clean siblings, and merge the port. Move to the next tag of bigip-control-rs before a release.
 4. **bigip-report.** Move its F5Q pin last. It builds F5Q for WebAssembly, so check that target too.
