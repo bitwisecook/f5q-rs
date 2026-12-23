@@ -139,8 +139,8 @@ struct Client {
 
 /// The reply to one command: `tmsh save` prints a notice, `tmsh list` text.
 fn run(command: &str, saved: &Saved, strict: bool) -> Result<String, String> {
-    if command.contains("list ltm profile wa-cache ") {
-        return Err("Syntax Error: \"wa-cache\" unexpected argument".to_owned());
+    if command.contains("list ltm profile mssql ") {
+        return Err("Syntax Error: \"mssql\" unexpected argument".to_owned());
     }
     if command.contains("list auth user ") {
         let role = if strict { "guest" } else { "admin" };

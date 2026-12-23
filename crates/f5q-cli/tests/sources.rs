@@ -730,7 +730,7 @@ fn only_an_administrator_knows_that_a_kind_is_missing() {
     };
     for (role, code) in [("admin", 0), ("guest", 2)] {
         let mut replies: Value = serde_json::from_str(CHECKOUT_REST).unwrap();
-        replies["ltm/profile/wa-cache"] = json!("\"wa-cache\" unexpected argument");
+        replies["ltm/profile/mssql"] = json!("\"mssql\" unexpected argument");
         replies["auth/user"] = json!([{ "name": USER, "fullPath": USER,
             "partitionAccess": [{ "name": "all-partitions", "role": role }], "shell": "none" }]);
         let https = https::Endpoint::start(&replies.to_string());
@@ -746,13 +746,49 @@ fn only_an_administrator_knows_that_a_kind_is_missing() {
             let run = strict(&input);
             assert_eq!(run.code, code, "{role} {input}: {}", run.stderr);
             let missing = run.stderr.lines().any(|line| {
-                line.contains("the device does not have") && line.contains("ltm profile wa-cache")
+                line.contains("the device does not have") && line.contains("ltm profile mssql")
             });
             assert_eq!(missing, role == "admin", "{input}: {}", run.stderr);
             let hidden = run.stderr.contains("not known to be an administrator");
             assert_eq!(hidden, role == "guest", "{input}: {}", run.stderr);
         }
     }
+}
+
+/// BIG-IP 21.1.0.4 gives these texts to each role. A device can list no runtime
+/// records, so F5Q does not ask for them.
+#[test]
+fn rest_names_the_kinds_that_the_device_does_not_offer() {
+    let mut replies: Value = serde_json::from_str(CHECKOUT_REST).unwrap();
+    replies["ltm/profile/mssql"] = json!("Found unexpected URI tmapi_mapper/ltm/profile/mssql.");
+    replies["ltm/profile/ilx"] = json!(
+        "One of the following features must be licensed/provisioned for the URI ltm/profile/ilx : ilx"
+    );
+    replies["ltm/profile/ramcache"] = json!("enter ramcache identifier");
+    let strict = |replies: &Value| {
+        let https = https::Endpoint::start(&replies.to_string());
+        let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+        let query = "[.ltm.profile[] | .name] | length";
+        let args = [
+            "query",
+            "--strict",
+            "--insecure",
+            "--no-prompt",
+            query,
+            &input,
+        ];
+        (f5(&args, b"", &Scratch::new().0), https.requests())
+    };
+    let (run, requests) = strict(&replies);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("ltm profile ilx, "), "{}", run.stderr);
+    assert!(run.stderr.contains("ltm profile mssql, "), "{}", run.stderr);
+    for kind in ["ramcache", "wa-cache"] {
+        assert!(!requests.iter().any(|sent| sent.contains(kind)), "{kind}");
+    }
+    // Another text with the same status proves nothing.
+    replies["ltm/profile/ilx"] = json!("The request is not valid.");
+    assert_eq!(strict(&replies).0.code, 2);
 }
 
 /// A device without a kind gives a complete answer.

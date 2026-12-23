@@ -649,7 +649,7 @@
           }
         }
       ],
-      "stderr": "warning: 127.0.0.1: the device does not have ltm data-group external, ltm data-group internal, ltm persistence cookie, ltm persistence dest-addr, ltm persistence global-settings, ltm persistence hash, ltm persistence host, ltm persistence mcp, ltm persistence msrdp, ltm persistence persist-records, ltm persistence sip, ltm persistence source-addr, ltm persistence ssl\nwarning: 127.0.0.1: the answer can be incomplete, with objects or links missing: cannot read ltm persistence universal"
+      "stderr": "warning: 127.0.0.1: the device does not have ltm data-group external, ltm data-group internal, ltm persistence cookie, ltm persistence dest-addr, ltm persistence global-settings, ltm persistence hash, ltm persistence host, ltm persistence mcp, ltm persistence msrdp, ltm persistence sip, ltm persistence source-addr, ltm persistence ssl\nwarning: 127.0.0.1: the answer can be incomplete, with objects or links missing: cannot read ltm persistence universal"
     },
     "tmsh": [
       {

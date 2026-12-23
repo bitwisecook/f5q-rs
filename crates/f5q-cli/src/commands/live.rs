@@ -182,7 +182,7 @@ impl Live {
                         return Err(text());
                     }
                     let unknown = unknown_word(problem);
-                    if problem.native.status == Some(404) || (unknown && *self.administrator) {
+                    if not_offered(problem) || (unknown && *self.administrator) {
                         self.absent.push(one);
                     } else {
                         self.hidden |= unknown;
@@ -274,6 +274,14 @@ fn is_administrator(access: &Result<Access, Problem>) -> bool {
     })
 }
 
+/// Kinds of the catalogue with records of the running system, such as the
+/// entries of a cache, and no configuration. tmsh cannot list them.
+const RUNTIME: [&str; 3] = [
+    "ltm persistence persist-records",
+    "ltm profile ramcache",
+    "ltm profile wa-cache",
+];
+
 /// The kinds of the catalogue in a projected kind: the kind itself, or each
 /// kind that is one word longer.
 fn members(kind: &str) -> Vec<String> {
@@ -283,6 +291,7 @@ fn members(kind: &str) -> Vec<String> {
         return vec![kind.to_owned()];
     }
     kinds()
+        .filter(|known| !RUNTIME.contains(known))
         .filter(|known| {
             known
                 .strip_prefix(kind)
@@ -303,6 +312,20 @@ fn stops(problem: &Problem) -> bool {
         | Class::Deadline
         | Class::Cancelled
         | Class::Internal => true,
+        _ => false,
+    }
+}
+
+/// Whether REST says that this version or its modules do not have the kind. Each
+/// role gets the same text.
+fn not_offered(problem: &Problem) -> bool {
+    let text = problem.native.text.as_deref().unwrap_or_default();
+    match problem.native.status {
+        Some(404) => true,
+        Some(400) => {
+            text.starts_with("Found unexpected URI tmapi_mapper/")
+                || text.contains("must be licensed/provisioned for the URI")
+        }
         _ => false,
     }
 }
