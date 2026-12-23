@@ -78,15 +78,21 @@ pub mod validate;
 ///
 /// A view holds an object once. When two inputs define the same object, such
 /// as both members of a device group, the first definition stays and a warning
-/// names the rest.
+/// names the rest. A name without a partition gets the one that `tmsh list`
+/// output states, or `Common`.
 #[cfg(feature = "cli")]
 pub(crate) fn object_view(loaded: &[bigip_conf::input::LoadedConfig]) -> bigip_object::View {
+    let partitions: Vec<_> = loaded
+        .iter()
+        .map(|config| f5q_query::view::listed_partition(&config.source))
+        .collect();
     let sources: Vec<_> = loaded
         .iter()
-        .map(|config| f5q_query::view::TextSource {
+        .zip(&partitions)
+        .map(|(config, partition)| f5q_query::view::TextSource {
             uri: &config.uri,
             text: &config.source,
-            partition: &config.config.default_partition,
+            partition: partition.as_deref().unwrap_or("Common"),
         })
         .collect();
     let (view, repeated) = f5q_query::view::read_view(&sources);

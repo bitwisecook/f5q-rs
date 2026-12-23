@@ -854,3 +854,26 @@ fn a_partition_line_gives_the_partition_of_a_name_without_one() {
     );
     assert_eq!(run.stdout, text.replace("old", "\"x y\""));
 }
+
+/// `grep`, `stats`, `graph` and `cleanup` take the partition from the
+/// `partition` lines, as `query` does.
+#[test]
+fn every_reading_command_uses_the_partition_of_a_list() {
+    let scratch = Scratch::new();
+    let listed = "ltm pool blue {\n    partition Shop\n}\n\
+                  ltm pool spare {\n    partition Shop\n}\n\
+                  ltm virtual web {\n    partition Shop\n    pool blue\n}\n";
+    let input = scratch.write("list.txt", listed.as_bytes());
+    let run = |args: &[&str]| {
+        let run = f5(args, b"", &scratch.0);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        assert!(!run.stdout.contains("/Common/"), "{args:?}: {}", run.stdout);
+        run.stdout
+    };
+    assert!(run(&["grep", "--json", "/Shop/blue", &input]).contains("/Shop/web"));
+    assert!(run(&["graph", "--seed", "/Shop/web", &input]).contains("/Shop/blue"));
+    assert!(run(&["stats", "--json", &input]).contains("Shop"));
+    let cleanup = run(&["cleanup", &input]);
+    assert!(cleanup.contains("/Shop/spare"), "{cleanup}");
+    assert!(!cleanup.contains("delete ltm pool /Shop/blue"), "{cleanup}");
+}
