@@ -12,9 +12,10 @@ use std::collections::{BTreeSet, HashSet};
 use bigip_conf::graph::{registry_kind, top};
 use bigip_conf_tree::objects::{analyse_code, read_objects};
 use bigip_conf_tree::{ltm, tmsh};
-use bigip_object::{Coverage, Input, Object, Schema, View};
+use bigip_object::{Coverage, Input, Object, Schema, Via, View};
+use tcl_registry::bigip::reference_targets;
 
-use crate::facts::native_inputs;
+use crate::facts::{kebab, native_inputs};
 
 /// Configuration text, with the partition of a name that has none.
 #[derive(Clone, Copy, Debug)]
@@ -133,6 +134,35 @@ fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
     kept
 }
 
+/// What an object uses. The view finds the names in a field that the catalogue
+/// does not describe by text, and a profile and a monitor can have one name. The
+/// registry then tells which of them the field can name.
+fn targets(object: Object<'_>) -> Vec<Object<'_>> {
+    let links: Vec<_> = object
+        .links()
+        .into_iter()
+        .filter_map(|link| Some((link.field, link.via, link.target.ok()?)))
+        .collect();
+    let named = |field: &str, target: Object<'_>| {
+        let owner = registry_kind(object.kind()).unwrap_or_default();
+        let property = kebab(field.strip_suffix("Reference").unwrap_or(field));
+        registry_kind(target.kind())
+            .is_some_and(|kind| reference_targets(owner, &property).contains(&kind))
+    };
+    links
+        .iter()
+        .filter(|&&(field, via, target)| {
+            let same = |other: &&(&str, Via, Object<'_>)| {
+                other.0 == field && other.2.name() == target.name() && other.2 != target
+            };
+            via != Via::Text
+                || !links.iter().filter(same).any(|other| named(field, other.2))
+                || named(field, target)
+        })
+        .map(|&(_, _, target)| target)
+        .collect()
+}
+
 impl ObjectGraph {
     /// The graph of sources that form one namespace.
     #[must_use]
@@ -169,12 +199,12 @@ impl ObjectGraph {
         while let Some(object) = stack.pop() {
             stack.extend(object.parts());
             let linked: Vec<Object<'_>> = match direction {
-                Direction::Forward => object
-                    .links()
-                    .into_iter()
-                    .filter_map(|link| link.target.ok())
+                Direction::Forward => targets(object),
+                Direction::Reverse => object
+                    .used_by()
+                    .filter(|user| user.via != Via::Text || targets(user.object).contains(&object))
+                    .map(|user| user.object)
                     .collect(),
-                Direction::Reverse => object.used_by().map(|user| user.object).collect(),
             };
             found.extend(linked.into_iter().map(top).filter(|&end| seen.insert(end)));
         }

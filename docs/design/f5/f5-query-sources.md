@@ -77,6 +77,12 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 - **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it.
 - **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
+### Queries that walk the links
+
+`refs(.)`, `referenced_by(.)` and `references_to(...)` can end at any kind, so they read all of them: about 290 requests. Over `tmsh://` the requests share a login for up to 60 seconds. A saved configuration is much faster for such a query.
+
+A name in a field that the catalogue does not describe, such as `profiles` of a virtual server, can fit two objects. A device has a profile and a monitor `/Common/http`. The registry then tells which one the field can name.
+
 ### Lists over REST
 
 The catalogue describes some list fields as text. The adaptor gives the JSON of such a list as it is, and F5Q reads it as the list that tmsh writes. A query on REST then gives the same answer as one on text. This applies to eight fields:

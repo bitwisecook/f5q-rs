@@ -20,8 +20,7 @@ const RESPONSE_LIMIT: u64 = 256 * 1024 * 1024;
 
 /// The management authority, with an IPv6 address in brackets.
 #[must_use]
-pub fn authority(credentials: &Credentials) -> String {
-    let (host, port) = (&credentials.host, credentials.port);
+pub fn authority(host: &str, port: u16) -> String {
     if host.contains(':') && !host.starts_with('[') {
         format!("[{host}]:{port}")
     } else {
@@ -46,7 +45,8 @@ pub(in crate::commands) fn exchange(
         response_limit: RESPONSE_LIMIT,
         ..Options::default()
     };
-    let https = Https::new(&authority(credentials), &options).map_err(|error| error.to_string())?;
+    let https = Https::new(&authority(&credentials.host, credentials.port), &options)
+        .map_err(|error| error.to_string())?;
     Ok(Session::new(
         https,
         Login::Basic {

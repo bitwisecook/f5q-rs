@@ -69,7 +69,10 @@ pub(crate) fn run(
     let id = ObjectId::new(credentials.host.clone(), kind, &object.to_string());
     let call = Call::new();
     let projected = match via {
-        TmshCarrier::Ssh => managed_read(&call, &ssh::connection(&credentials), &id, &requested),
+        TmshCarrier::Ssh => {
+            let carrier = ssh::reads(&credentials).map_err(anyhow::Error::msg)?;
+            managed_read(&call, &carrier, &id, &requested)
+        }
         TmshCarrier::Rest => {
             let exchange = rest::exchange(&credentials, connection.insecure, 30.0)
                 .map_err(anyhow::Error::msg)?;

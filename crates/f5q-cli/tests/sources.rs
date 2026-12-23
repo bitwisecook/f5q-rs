@@ -648,6 +648,21 @@ fn a_refused_kind_stops_only_a_query_that_names_it() {
     }
 }
 
+/// Each login runs one probe. A kept connection takes no new read 60 seconds
+/// after its login, so a slow machine can need a second one.
+#[test]
+fn the_reads_of_a_link_query_share_a_login() {
+    let device = ssh::Endpoint::start();
+    let input = format!("tmsh://{USER}@127.0.0.1:{}", device.port);
+    let run = ask(&input, ".ltm.pool[] | refs(.)");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let commands = device.commands();
+    let (probes, reads): (Vec<_>, Vec<_>) = commands.iter().partition(|sent| *sent == "true");
+    assert!(reads.len() > 200, "{} reads", reads.len());
+    assert!(probes.len() <= 2, "{} logins", probes.len());
+    assert_eq!(BTreeSet::from_iter(&reads).len(), reads.len());
+}
+
 #[test]
 fn a_query_reads_only_the_kinds_that_it_looks_at() {
     let https = https::Endpoint::start(CHECKOUT_REST);

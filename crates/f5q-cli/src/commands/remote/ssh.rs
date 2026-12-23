@@ -3,20 +3,39 @@
 
 //! CLI connection options for the shared SSH transport.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use bigip_control::Call;
+use bigip_control::credential::CredentialSlot;
 use bigip_control::files::ssh_collection::{self, Collect, Collected, UcsName};
-use bigip_control::transport::ssh::SshConnection;
+use bigip_control::transport::ssh::{Ssh, SshConnection};
 
 use super::auth::{Credentials, xdg_config_dir};
+use super::rest::authority;
 
-pub(in crate::commands) fn connection(credentials: &Credentials) -> SshConnection {
+/// The carrier of tmsh reads. They share one login, which costs more than a
+/// read, and a walk of the links has about 300 reads.
+pub(in crate::commands) fn reads(credentials: &Credentials) -> Result<Ssh, String> {
+    let authority = authority(&credentials.host, credentials.ssh_port);
+    let password = credentials.password.clone();
+    let given = move |_: &Call, _: &str, _: &str| Ok(password.as_str().into());
+    let slot = CredentialSlot::with(Arc::new(given));
+    Ssh::new(&authority, &credentials.user, known_hosts(), slot).map_err(|error| error.to_string())
+}
+
+fn known_hosts() -> PathBuf {
+    xdg_config_dir().join("known_hosts")
+}
+
+fn connection(credentials: &Credentials) -> SshConnection {
     SshConnection {
         host: credentials.host.clone(),
         port: credentials.ssh_port,
         username: credentials.user.clone(),
         password: credentials.password.clone(),
-        known_hosts: xdg_config_dir().join("known_hosts"),
+        known_hosts: known_hosts(),
     }
 }
 

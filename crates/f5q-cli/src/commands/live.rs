@@ -202,7 +202,7 @@ fn open_device(
             Drivers::from(RestDriver::new(Connection::exchange(exchange)))
         }
         Carrier::Tmsh => {
-            let connection = Connection::tmsh(ssh::connection(credentials));
+            let connection = Connection::tmsh(ssh::reads(credentials)?);
             Drivers::from(TmshDriver::new(connection))
         }
     };
@@ -491,5 +491,41 @@ mod tests {
         assert_eq!(unknown.collect::<Vec<_>>(), [""; 0]);
         assert!(members("ltm monitor").contains(&"ltm monitor http".to_owned()));
         assert_eq!(members("ltm pool"), ["ltm pool"]);
+    }
+
+    /// A device has a profile and a monitor with the name `/Common/http`.
+    #[test]
+    fn a_profile_link_does_not_end_at_a_monitor_with_its_name() {
+        let kinds = ["ltm profile http", "ltm monitor http"];
+        let named = json!({ "name": "http", "fullPath": "/Common/http" });
+        let web = json!({
+            "name": "v", "fullPath": "/Common/v",
+            "profilesReference": { "isSubcollection": true, "items": [named] },
+        });
+        let text = "ltm virtual /Common/v {\n    profiles {\n        /Common/http { }\n    }\n}\n";
+        let empty = |kind| format!("{kind} /Common/http {{ }}\n");
+        let mut rest = vec![canned::rest("ltm virtual", &web)];
+        let mut tmsh = vec![canned::tmsh("ltm virtual", text)];
+        for kind in kinds {
+            rest.push(canned::rest(kind, &named));
+            tmsh.push(canned::tmsh(kind, &empty(kind)));
+        }
+        let saved = kinds.map(empty).concat() + text;
+        for (supplied, text) in [
+            (Some(Supplied::Device(rest)), String::new()),
+            (Some(Supplied::Device(tmsh)), String::new()),
+            (None, saved),
+        ] {
+            let mut options = QueryOptions::default();
+            options
+                .supplied
+                .extend(supplied.map(|views| ("d".to_owned(), views)));
+            let query = "[.ltm.virtual[] | refs(.)], [.ltm.profile[] | referenced_by(.)]";
+            let result = run_query(query, &[("d".to_owned(), text)], &options).unwrap();
+            let values = &result.values_per_file[0].1;
+            let output = f5q_query::output::render(values, "json").unwrap();
+            let output: serde_json::Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(output, json!([[["/Common/http"]], [["/Common/v"]]]));
+        }
     }
 }
