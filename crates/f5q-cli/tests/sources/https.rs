@@ -132,6 +132,12 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
         let reply = json!({ "kind": "tm:sys:dns:dnsstate", "nameServers": ["192.0.2.53"] });
         return (200, reply);
     }
+    if path == "sys/ntp" {
+        return (200, json!({ "servers": ["192.0.2.123"] }));
+    }
+    if path == "ltm/persistence/universal" {
+        return failure(500, "Fixture: this kind has a fault.");
+    }
     let object = path.rsplit_once('/').and_then(|(collection, name)| {
         let path = name.replace('~', "/");
         collections[collection]

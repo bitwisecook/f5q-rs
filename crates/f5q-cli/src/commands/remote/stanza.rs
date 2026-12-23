@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use bigip_conf_tree::objects::quote;
 use bigip_object::{Field, FieldState, Form, Object, Schema, Value, View};
-use f5q_query::facts::rooted;
+use f5q_query::facts::{kebab, rooted, tmsh_text};
 use f5q_query::projection::fields_of;
 
 /// The text of every object of a view, and the fields that it leaves out.
@@ -62,18 +62,12 @@ impl Stanzas {
             let field = known.and_then(|kind| kind.get(name));
             let from_rest_source = &*observation.provenance.source == "rest";
             let line = match (state, field) {
-                // The adaptor gives a REST list as no value if the catalogue
-                // has the field as text. It looks the same as an empty list.
-                (FieldState::Unset, Some(field))
-                    if from_rest_source && field.form == Form::Text =>
-                {
-                    let fields = fields_of(object.kind().as_str());
-                    let lost = (fields.get(&*field.tmsh) == Some(&true))
-                        .then(|| format!("{} {}", object.kind(), field.tmsh));
-                    self.left_out.extend(lost);
-                    None
-                }
                 (FieldState::Known { value, .. }, Some(field)) => stated(object, field, value),
+                (FieldState::Opaque(text), Some(field))
+                    if from_rest_source && let Some(text) = tmsh_text(text) =>
+                {
+                    (text != "{ }").then(|| format!("{} {text}", field.tmsh))
+                }
                 (FieldState::Opaque(text), _) if from_rest_source => {
                     let line = from_rest(object, name, text);
                     if let Err(left_out) = &line {
@@ -225,17 +219,6 @@ fn named(object: Object<'_>, field: &str) -> bool {
     fields_of(object.kind().as_str()).contains_key(field)
 }
 
-fn kebab(rest: &str) -> String {
-    let mut out = String::with_capacity(rest.len() + 4);
-    for letter in rest.chars() {
-        if letter.is_ascii_uppercase() {
-            out.push('-');
-        }
-        out.push(letter.to_ascii_lowercase());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::canned;
@@ -287,16 +270,15 @@ mod tests {
     }
 
     #[test]
-    fn a_list_that_the_adaptor_drops_is_named() {
-        let read = rest(
-            "ltm policy",
-            &json!({ "name": "p", "fullPath": "/Common/p", "controls": ["forwarding"] }),
-        );
-        assert!(!read.text.contains("forwarding"), "{}", read.text);
+    fn a_rest_list_is_written_as_tmsh_writes_it() {
+        let item = |controls| json!({ "name": "p", "fullPath": "/Common/p", "controls": controls });
+        let read = rest("ltm policy", &item(json!(["forwarding", "asm"])));
+        assert!(read.text.contains("    controls { forwarding asm }\n"));
+        assert!(read.left_out.is_empty(), "{:?}", read.left_out);
         assert!(
-            read.left_out.contains("ltm policy controls"),
-            "{:?}",
-            read.left_out
+            !rest("ltm policy", &item(json!([])))
+                .text
+                .contains("controls")
         );
     }
 

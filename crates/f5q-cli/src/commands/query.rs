@@ -927,19 +927,15 @@ fn query_devices(
     options: &mut QueryOptions,
     devices: &mut BTreeMap<String, Live>,
 ) -> Result<QueryResult, String> {
-    let every = f5q_query::projection::kinds().count();
     loop {
         let result = run_query(expression, sources, options);
         let mut more = false;
         let touched = options.touched.as_ref().map(|touched| touched.take());
         let touched = touched.unwrap_or_default();
-        for (uri, kind) in &touched {
-            let Some(device) = devices.get_mut(uri).filter(|device| !device.has(kind)) else {
-                continue;
-            };
-            let kinds = touched.iter().filter(|(other, _)| other == uri).count();
-            device.load(kind, kinds == every)?;
-            more = true;
+        for ((uri, kind), named) in &touched {
+            if let Some(device) = devices.get_mut(uri) {
+                more |= device.load(kind, *named)?;
+            }
         }
         if !more {
             return result.map_err(|error| error.to_string());

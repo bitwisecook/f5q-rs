@@ -93,8 +93,8 @@ fn graph_of<'k>(root: &Root, kinds: impl Iterator<Item = &'k str> + Clone) -> Rc
         Some(view) => view
             .roots()
             .iter()
-            .for_each(|root| root.touch(kinds.clone())),
-        None => root.touch(kinds),
+            .for_each(|root| root.touch(kinds.clone(), false)),
+        None => root.touch(kinds, false),
     }
     root.graph()
 }

@@ -49,6 +49,15 @@ pub(in crate::commands) fn rest(kind: &str, item: &serde_json::Value) -> View {
     load(driver.into(), kind)
 }
 
+/// The view of a REST object without a name, such as `sys dns`.
+pub(in crate::commands) fn rest_setting(kind: &str, mut fields: serde_json::Value) -> View {
+    let words = kind.replace(' ', ":");
+    let last = kind.rsplit(' ').next().unwrap();
+    fields["kind"] = json!(format!("tm:{words}:{last}state"));
+    let driver = RestDriver::new(Connection::exchange(Always(fields.to_string())));
+    load(driver.into(), kind)
+}
+
 /// The view of what `tmsh list` writes.
 pub(in crate::commands) fn tmsh(kind: &str, text: &str) -> View {
     let driver = TmshDriver::new(Connection::tmsh(Always(text.to_owned())));

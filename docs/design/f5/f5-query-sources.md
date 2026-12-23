@@ -60,7 +60,7 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 
 `ltm node connection-limit`, `ltm pool allow-nat`, `ltm pool min-active-members`, `ltm pool members connection-limit`, `ltm pool members rate-limit`, `ltm virtual address-status`, `ltm virtual auto-lasthop`, `ltm virtual mask` and `ltm virtual translate-address`.
 
-`tmsh-read` also separates its states. It gives `present`, `unknown` or an error, with a revision hash. An object that is not there is an error with exit 2.
+`tmsh-read` also separates its states. It gives `present`, `unknown` or an error, with a revision hash. `unknown` means that the answer does not prove the value. A field that `tmsh-read` cannot read, such as the description of a pool, is an error with exit 2. An object that is not there is an error with exit 2.
 
 ## Devices
 
@@ -77,13 +77,16 @@ f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 - **What is missing.** A kind that the device does not have gives an empty container and a warning. A field whose values have lost their keys gives a warning that names it.
 - **Defaults.** A value that equals the default in the catalogue is left out, so `select(.monitor == "")` works as it does on text. REST also states values for which the catalogue has no default. A query sees those. See [Field states](#field-states).
 
-### Lists that REST loses
+### Lists over REST
 
-The adaptor drops a JSON list if the catalogue describes the field as text. The view then looks the same as an empty field. This affects eight list fields:
+The catalogue describes some list fields as text. The adaptor gives the JSON of such a list as it is, and F5Q reads it as the list that tmsh writes. A query on REST then gives the same answer as one on text. This applies to eight fields:
 
 `cm device unicast-address`, `cm trust-domain ca-devices`, `ltm policy controls`, `ltm policy requires`, `sys dns name-servers`, `sys dns search`, `sys ntp servers` and `sys snmp agent-addresses`.
 
-F5Q warns about each one that has no value. The adaptor also refuses a kind without a name, such as `sys dns`, over REST. A query for it ends with exit 2. Use `tmsh://` for these.
+A kind without a name, such as `sys dns`, has one object with an empty name.
+### Kinds that a device refuses
+
+A device can refuse one kind, for example with a server error or because of the role of the user. A query that names the kind ends with exit 2. A kind that a walk of the links can end at, such as those of `refs(.)` or `.ltm.rule[].refs`, gives a warning. This also applies to one member of a family, such as `ltm persistence`. A login that fails, or a device that stops answering, ends every query.
 
 ### Relative names
 
@@ -96,6 +99,8 @@ F5Q warns about each one that has no value. The adaptor also refuses a kind with
 `pull` accepts seven kinds: `data-group-internal`, `monitor-http`, `monitor-tcp`, `node`, `pool`, `rule` and `virtual`. Pool members are in the stanza, because the adaptor asks for the subcollections. `--json` prints the reply of the device without a change.
 
 `fetch` uses `auto` unless told otherwise. If the REST port answers, `auto` stops with exit 2, because a UCS save over REST is a change that no lab record qualifies. It tries SSH only if the REST port does not answer. Use `--transport ssh`. That transport deletes its files from the device after the copy.
+
+`fetch` cannot give a passphrase. A device with `security.configexport` set to `false`, which is the default on 21.1, permits no export without one, and `fetch` ends with exit 2. The account also needs a bash login shell. Both need a change in the control SDK.
 
 The SSH client offers `ecdh-sha2-nistp256` and `ecdh-sha2-nistp384`, which are the only key exchanges of a guest in FIPS mode. `a_fips_device_answers_over_ssh` checks this against a server with only those two.
 

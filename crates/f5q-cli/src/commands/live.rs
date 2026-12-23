@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use bigip_control::blocking::{Adaptor, Device, Drivers, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
-use bigip_control::{Call, Class, Error, Problem, Read, View};
+use bigip_control::{Call, Class, Delivery, Error, Problem, Read, View};
 use f5q_query::projection::unstructured;
 
 use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials};
@@ -93,6 +93,8 @@ pub(super) struct Live {
     read: BTreeMap<String, Vec<View>>,
     /// The kinds that the device, or the catalogue, does not have.
     absent: Vec<String>,
+    /// Why the device gives nothing of a kind.
+    refused: BTreeMap<String, String>,
 }
 
 impl Live {
@@ -112,11 +114,8 @@ impl Live {
             name: address.host.to_owned(),
             read: BTreeMap::new(),
             absent: Vec::new(),
+            refused: BTreeMap::new(),
         })
-    }
-
-    pub(super) fn has(&self, kind: &str) -> bool {
-        self.read.contains_key(kind)
     }
 
     /// The views of every kind that was read.
@@ -125,11 +124,25 @@ impl Live {
     }
 
     /// Reads every object of a kind, or of each kind in a family such as
-    /// `ltm monitor`. `whole` is for a query that looks at every kind: then a
-    /// kind that the adaptor cannot read, such as `sys dns` over REST, does not
-    /// stop it.
-    pub(super) fn load(&mut self, kind: &str, whole: bool) -> Result<(), String> {
+    /// `ltm monitor`, unless it was read. Returns whether it is new.
+    ///
+    /// A kind that the device refuses is an error if the query names it. It is
+    /// a warning if a walk of the links can end there, or if the device gives
+    /// another kind of the family.
+    pub(super) fn load(&mut self, kind: &str, named: bool) -> Result<bool, String> {
+        let new = !self.read.contains_key(kind);
+        if new {
+            self.read_kind(kind)?;
+        }
+        match self.refused.get(kind) {
+            Some(problem) if named => Err(problem.clone()),
+            _ => Ok(new),
+        }
+    }
+
+    fn read_kind(&mut self, kind: &str) -> Result<(), String> {
         let mut views = Vec::new();
+        let mut refused = None;
         let members = members(kind);
         if members.is_empty() {
             self.absent.push(kind.to_owned());
@@ -142,13 +155,21 @@ impl Live {
                     }
                     views.push(view);
                 }
-                Err(error) if absent(error.problem()) => self.absent.push(one),
-                Err(Error::Invalid(_)) if whole => self.absent.push(one),
                 Err(error) => {
-                    let problem = rest::describe(error.problem());
-                    return Err(format!("{}: {one}: {problem}", self.name));
+                    let problem = error.problem();
+                    let text = || format!("{}: {one}: {}", self.name, rest::describe(problem));
+                    if stops(problem) {
+                        return Err(text());
+                    }
+                    if !absent(problem) {
+                        refused.get_or_insert_with(text);
+                    }
+                    self.absent.push(one);
                 }
             }
+        }
+        if let Some(problem) = refused.filter(|_| views.is_empty()) {
+            self.refused.insert(kind.to_owned(), problem);
         }
         self.read.insert(kind.to_owned(), views);
         Ok(())
@@ -211,6 +232,20 @@ fn members(kind: &str) -> Vec<String> {
         })
         .map(str::to_owned)
         .collect()
+}
+
+/// Whether the next read would fail in the same way. A device can answer one
+/// kind with a server error and still give the others.
+fn stops(problem: &Problem) -> bool {
+    match problem.class {
+        Class::Unavailable => problem.delivery != Delivery::Answered,
+        Class::Unauthenticated
+        | Class::Exhausted
+        | Class::Deadline
+        | Class::Cancelled
+        | Class::Internal => true,
+        _ => false,
+    }
 }
 
 /// Whether this version, or a module that is not provisioned, does not have
@@ -323,11 +358,76 @@ mod tests {
         assert!(unstructured(&node(json!({ "addressFamily": "ipv4" }))).is_empty());
     }
 
+    /// The catalogue has these lists as text, so the view keeps their JSON.
     #[test]
-    fn a_list_that_the_adaptor_drops_is_named() {
-        let item = json!({ "name": "p", "fullPath": "/Common/p", "controls": ["forwarding"] });
-        let lost = unstructured(&canned::rest("ltm policy", &item));
-        assert!(lost.contains("ltm policy controls"), "{lost:?}");
+    fn a_rest_list_is_the_same_as_in_text() {
+        for (kind, query, fields, text) in [
+            (
+                "ltm policy",
+                ".ltm.policy[] | [.controls, .requires]",
+                json!({ "controls": ["forwarding", "asm"], "requires": ["http"] }),
+                "controls { forwarding asm }\n requires { http }",
+            ),
+            (
+                "cm device",
+                r#".cm.device[] | [."unicast-address"]"#,
+                json!({ "unicastAddress": [
+                    { "effectiveIp": "10.1.0.5", "effectivePort": 1026, "ip": "10.1.0.5", "port": 1026 },
+                    { "effectiveIp": "2001:db8::5", "effectivePort": 1026, "ip": "2001:db8::5" },
+                ] }),
+                "unicast-address {\n {\n effective-ip 10.1.0.5\n ip 10.1.0.5\n }\n \
+                 {\n effective-ip 2001:db8::5\n ip 2001:db8::5\n }\n }",
+            ),
+            (
+                "cm trust-domain",
+                r#".cm["trust-domain"][] | [."ca-devices", refs(.)]"#,
+                json!({ "caDevices": ["/Common/a.example", "/Common/b.example"] }),
+                "ca-devices { /Common/a.example /Common/b.example }",
+            ),
+        ] {
+            let mut item = fields;
+            item["name"] = json!("x");
+            item["fullPath"] = json!("/Common/x");
+            let view = canned::rest(kind, &item);
+            assert!(unstructured(&view).is_empty(), "{kind}");
+            let text = format!("{kind} /Common/x {{\n {text}\n}}\n");
+            let expected = answer(Err(&text), query);
+            assert_ne!(expected[0][0], json!([]), "{kind}");
+            assert_eq!(answer(Ok(view), query), expected, "{kind}");
+        }
+        let empty = json!({ "name": "p", "fullPath": "/Common/p", "controls": [] });
+        let states = r#".ltm.policy[] | [.controls, field_state(., "controls")]"#;
+        let view = canned::rest("ltm policy", &empty);
+        assert_eq!(answer(Ok(view), states), json!([[[], "unset"]]));
+    }
+
+    #[test]
+    fn a_setting_without_a_name_reads_over_rest() {
+        for (kind, query, fields, text) in [
+            (
+                "sys dns",
+                r#".sys.dns[] | [."name-servers", .search]"#,
+                json!({ "nameServers": ["192.0.2.53", "2001:db8::53"], "search": ["example.test"] }),
+                "name-servers { 192.0.2.53 2001:db8::53 }\n search { example.test }",
+            ),
+            (
+                "sys ntp",
+                ".sys.ntp[] | [.servers, .timezone]",
+                json!({ "servers": ["ntp.example.test"], "timezone": "UTC" }),
+                "servers { ntp.example.test }\n timezone UTC",
+            ),
+            (
+                "sys snmp",
+                r#".sys.snmp[] | [."agent-addresses"]"#,
+                json!({ "agentAddresses": ["tcp6:161", "udp6:161"] }),
+                "agent-addresses { tcp6:161 udp6:161 }",
+            ),
+        ] {
+            let view = canned::rest_setting(kind, fields);
+            let expected = answer(Err(&format!("{kind} {{\n {text}\n}}\n")), query);
+            assert_ne!(expected[0][0], json!([]), "{kind}");
+            assert_eq!(answer(Ok(view), query), expected, "{kind}");
+        }
     }
 
     #[test]

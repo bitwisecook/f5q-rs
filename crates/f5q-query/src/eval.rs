@@ -25,7 +25,7 @@
 )]
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 
@@ -178,12 +178,16 @@ impl Root {
         })
     }
 
-    pub(crate) fn touch<'k>(&self, kinds: impl IntoIterator<Item = &'k str>) {
+    /// Records kinds that the query names (`named`), or that a walk of the
+    /// links can end at.
+    pub(crate) fn touch<'k>(&self, kinds: impl IntoIterator<Item = &'k str>, named: bool) {
         if let Some(touched) = &self.touched {
-            let kinds = kinds.into_iter();
-            touched
-                .borrow_mut()
-                .extend(kinds.map(|kind| (self.uri.clone(), kind.to_owned())));
+            let mut touched = touched.borrow_mut();
+            for kind in kinds {
+                *touched
+                    .entry((self.uri.clone(), kind.to_owned()))
+                    .or_default() |= named;
+            }
         }
     }
 
@@ -262,9 +266,10 @@ impl Root {
     }
 }
 
-/// The kinds that a query looked at, each with the URI of its source. The
+/// The kinds that a query looked at, each with the URI of its source, and
+/// whether the query names it or only a walk of the links can end there. The
 /// caller of a live source reads these kinds and runs the query again.
-pub type Touched = Rc<RefCell<BTreeSet<(String, String)>>>;
+pub type Touched = Rc<RefCell<BTreeMap<(String, String), bool>>>;
 
 /// Return the synthetic top-level input for *root*. JSON roots yield their
 /// parsed value directly; BIG-IP roots yield the synthetic `<root>`

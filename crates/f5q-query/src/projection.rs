@@ -2147,7 +2147,7 @@ fn build_entries(container: &Container) -> IndexMap<String, Value> {
     if projection(kind).is_none() {
         return IndexMap::new();
     }
-    root.touch([kind]);
+    root.touch([kind], true);
     let found = root.objects().found.iter();
     found
         .filter(|found| found.kind == kind)

@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use bigip_adaptor::CODE;
-use bigip_conf_tree::objects::port_number;
+use bigip_conf_tree::objects::{port_number, quote};
 use bigip_conf_tree::parser::helpers::{
     Property, parse_list_block, parse_property_occurrences, unquote,
 };
@@ -18,6 +18,7 @@ use bigip_object::{
     Field, FieldState, Form, Input, KindSchema, Object, ObjectRef, Observation, Origin, Value,
     View, unescape,
 };
+use serde_json::Value as Json;
 
 /// How much a source knows about a field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -480,7 +481,11 @@ impl<'v> Facts<'v> {
             }),
             FieldState::Opaque(text) => match carrier {
                 Carrier::Text => Fact::text(&Self::unsealed(&field.tmsh, text, stanza)),
-                Carrier::Rest => Fact::stated(Content::Word(text.to_string())),
+                Carrier::Rest => match tmsh_text(text) {
+                    Some(text) if text == "{ }" => Fact::nothing(FieldStatus::Unset),
+                    Some(text) => Fact::text(&text),
+                    None => Fact::stated(Content::Word(text.to_string())),
+                },
                 Carrier::Tmsh => Fact::stated(self.word(field, text)),
             },
             FieldState::Unread(_) => Fact::nothing(FieldStatus::Unknown),
@@ -531,6 +536,11 @@ impl<'v> Facts<'v> {
         match &fact.content {
             Content::Block(text) => {
                 let inside = &text[1..text.len() - usize::from(text.ends_with('}'))];
+                if inside.trim_start().starts_with('{') {
+                    let blocks = nameless_blocks(inside);
+                    let entries = blocks.map(|block| self.reader.block("", block));
+                    return (entries.collect(), fact.status);
+                }
                 let entries = parse_property_occurrences(inside)
                     .into_iter()
                     .map(|entry| {
@@ -541,7 +551,7 @@ impl<'v> Facts<'v> {
                 (entries, fact.status)
             }
             Content::Lines(_) => (Vec::new(), FieldStatus::Unstructured),
-            _ => (Vec::new(), self.list_status(name, &fact)),
+            _ => (Vec::new(), fact.status),
         }
     }
 
@@ -581,30 +591,10 @@ impl<'v> Facts<'v> {
                 Err(_) => return (Vec::new(), FieldStatus::Unstructured),
             },
             Content::Nothing | Content::Flag(_) => {
-                return (Vec::new(), self.list_status(name, &fact));
+                return (Vec::new(), fact.status);
             }
         };
         (items, fact.status)
-    }
-
-    /// The adaptor gives a REST list no value if the catalogue has the field as
-    /// text. The view then looks the same as for an empty list.
-    fn list_status(&self, name: &str, fact: &Fact) -> FieldStatus {
-        let Body::Object {
-            known: Some(known), ..
-        } = &self.body
-        else {
-            return fact.status;
-        };
-        let text = known
-            .fields
-            .iter()
-            .any(|field| *field.tmsh == *name && field.form == Form::Text);
-        if text && fact.status == FieldStatus::Unset && self.reader.carrier == Carrier::Rest {
-            FieldStatus::Unstructured
-        } else {
-            fact.status
-        }
     }
 
     /// Whether the source is a device, which also states what is a default.
@@ -636,6 +626,75 @@ fn folder(object: Object<'_>, field: &Field) -> Option<String> {
         };
         name?.rsplit_once('/').map(|(folder, _)| folder.to_owned())
     })
+}
+
+/// The entries of a list whose entries have no name, such as the
+/// `unicast-address` of a device.
+fn nameless_blocks(text: &str) -> impl Iterator<Item = &str> {
+    let (mut depth, mut start, mut quoted, mut escaped) = (0_usize, 0, false, false);
+    text.char_indices().filter_map(move |(place, letter)| {
+        match letter {
+            _ if escaped => {
+                escaped = false;
+                return None;
+            }
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            '{' if !quoted => {
+                if depth == 0 {
+                    start = place;
+                }
+                depth += 1;
+            }
+            '}' if !quoted && depth > 0 => {
+                depth -= 1;
+                return (depth == 0).then(|| &text[start..=place]);
+            }
+            _ => {}
+        }
+        None
+    })
+}
+
+/// A REST list or object as tmsh writes it. The adaptor keeps the JSON of one
+/// that the catalogue does not describe as a list. `None` for other text.
+#[must_use]
+pub fn tmsh_text(json: &str) -> Option<String> {
+    let json: Json = serde_json::from_str(json).ok()?;
+    (json.is_array() || json.is_object()).then(|| tmsh_value(&json))
+}
+
+fn tmsh_value(json: &Json) -> String {
+    // Each setting has its own line, as in a file that BIG-IP saves.
+    let (words, space): (Vec<String>, _) = match json {
+        Json::Null => return "none".to_owned(),
+        Json::String(text) => return quote(text).into_owned(),
+        Json::Bool(_) | Json::Number(_) => return json.to_string(),
+        Json::Array(items) => (items.iter().map(tmsh_value).collect(), " "),
+        Json::Object(fields) => {
+            let setting =
+                |(name, value): (&String, &Json)| format!("{} {}", kebab(name), tmsh_value(value));
+            (fields.iter().map(setting).collect(), "\n")
+        }
+    };
+    if words.is_empty() {
+        "{ }".to_owned()
+    } else {
+        format!("{{{space}{}{space}}}", words.join(space))
+    }
+}
+
+/// The tmsh name of a REST field.
+#[must_use]
+pub fn kebab(rest: &str) -> String {
+    let mut out = String::with_capacity(rest.len() + 4);
+    for letter in rest.chars() {
+        if letter.is_ascii_uppercase() {
+            out.push('-');
+        }
+        out.push(letter.to_ascii_lowercase());
+    }
+    out
 }
 
 /// The REST name of a tmsh field.
@@ -705,6 +764,9 @@ fn native_input(reader: &Reader, object: Object<'_>) -> Input {
                     Some(folder) => format!("{folder}/{value}"),
                     None => value.to_string(),
                 };
+                input.words.insert(name.clone(), text.into());
+            }
+            (FieldState::Opaque(text), Some(_)) if let Some(text) = tmsh_text(text) => {
                 input.words.insert(name.clone(), text.into());
             }
             (FieldState::Opaque(text), _) => {

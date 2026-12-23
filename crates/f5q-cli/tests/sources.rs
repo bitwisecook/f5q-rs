@@ -630,6 +630,30 @@ fn a_link_query_reads_every_kind_of_a_device() {
     assert!(run.stderr.contains("cannot read "), "{}", run.stderr);
 }
 
+/// The device of this test answers `ltm persistence universal` with a fault.
+#[test]
+fn a_refused_kind_stops_only_a_query_that_names_it() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    for walk in [".ltm.rule[].refs.pools[]", ".ltm.pool[] | refs(.)"] {
+        let run = ask(&input, walk);
+        assert_eq!(run.code, 0, "{walk}: {}", run.stderr);
+        assert!(run.stderr.contains("cannot read "), "{}", run.stderr);
+    }
+    for named in [
+        ".ltm.persistence[]",
+        "[.ltm.rule[].refs.pools[]], [.ltm.persistence[]]",
+    ] {
+        let run = ask(&input, named);
+        assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{named}");
+        assert!(
+            run.stderr.contains("persistence universal"),
+            "{}",
+            run.stderr
+        );
+    }
+}
+
 #[test]
 fn a_query_reads_only_the_kinds_that_it_looks_at() {
     let https = https::Endpoint::start(CHECKOUT_REST);
@@ -645,14 +669,23 @@ fn a_query_reads_only_the_kinds_that_it_looks_at() {
     );
 }
 
-/// A wrong answer looks the same as an empty one, so the exit status tells.
 #[test]
-fn a_kind_that_the_adaptor_cannot_read_is_an_error() {
+fn a_setting_without_a_name_is_read_over_rest() {
     let https = https::Endpoint::start(CHECKOUT_REST);
     let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
-    let run = ask(&input, ".sys.dns[]");
+    let run = ask(&input, ".sys.dns[].name-servers[]");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("192.0.2.53"), "{}", run.stdout);
+}
+
+/// A wrong answer looks the same as an empty one, so the exit status tells.
+#[test]
+fn a_reply_that_the_adaptor_cannot_read_is_an_error() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let input = format!("rest://{USER}@127.0.0.1:{}", https.port);
+    let run = ask(&input, ".sys.ntp[]");
     assert_eq!((run.code, run.stdout.as_str()), (2, ""));
-    assert!(run.stderr.contains("sys dns"), "{}", run.stderr);
+    assert!(run.stderr.contains("sys ntp"), "{}", run.stderr);
 }
 
 #[test]
