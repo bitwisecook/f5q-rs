@@ -1415,7 +1415,6 @@ name = "f5q-cli"
 version = "2.2.8"
 dependencies = [
  "anyhow",
- "base64",
  "bigip-adaptor",
  "bigip-archive",
  "bigip-conf",
@@ -1426,18 +1425,14 @@ dependencies = [
  "bigip-object",
  "clap",
  "clap_complete",
+ "f5q-fixture",
  "f5q-query",
- "flate2",
+ "f5q-source",
  "indexmap",
  "jiff",
  "regex",
- "rpassword",
- "russh",
- "russh-sftp",
- "rustls",
  "serde",
  "serde_json",
- "tar",
  "tcl-cli-support",
  "tcl-core-types",
  "tcl-dialect",
@@ -1446,6 +1441,19 @@ dependencies = [
  "tcl-lexer",
  "tcl-lsp-core",
  "tcl-registry",
+]
+
+[[package]]
+name = "f5q-fixture"
+version = "2.2.8"
+dependencies = [
+ "base64",
+ "flate2",
+ "russh",
+ "russh-sftp",
+ "rustls",
+ "serde_json",
+ "tar",
  "tokio",
 ]
 
@@ -1477,6 +1485,21 @@ dependencies = [
  "tcl-syntax",
  "temp-env",
  "x509-parser",
+]
+
+[[package]]
+name = "f5q-source"
+version = "2.2.8"
+dependencies = [
+ "bigip-adaptor",
+ "bigip-archive",
+ "bigip-conf",
+ "bigip-conf-tree",
+ "bigip-control",
+ "bigip-object",
+ "f5q-query",
+ "rpassword",
+ "serde_json",
 ]
 
 [[package]]

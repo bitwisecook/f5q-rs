@@ -1,0 +1,29 @@
+# Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "f5q-source"
+publish.workspace = true
+description = "The live devices and estates that an F5Q query or a report reads, through the BIG-IP adaptor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+bigip-adaptor = { workspace = true, features = ["ssh"] }
+bigip-archive = { workspace = true }
+bigip-conf = { workspace = true, features = ["archive-input"] }
+bigip-conf-tree = { workspace = true }
+bigip-control = { workspace = true, features = ["ssh"] }
+bigip-object = { workspace = true }
+f5q-query = { path = "../f5q-query", default-features = false }
+rpassword = "7"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

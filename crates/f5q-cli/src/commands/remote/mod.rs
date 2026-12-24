@@ -8,15 +8,10 @@
 //! pretty-printed JSON rendering (`json_compat`), and the SSH/scp transport
 //! (`ssh`) shared by the `fetch` / `push` / `pull` verbs.
 
-pub mod auth;
 pub mod json_compat;
 pub mod object_io;
-pub mod rest;
-pub mod ssh;
-pub(super) mod stanza;
 
-#[cfg(test)]
-pub(super) mod canned;
+pub use f5q_source::{auth, rest, ssh, stanza};
 
 /// Render a file-I/O error in the `[Errno N] <strerror>: '<path>'` format.
 /// Used by `f5 push` for its missing-file / permission errors.

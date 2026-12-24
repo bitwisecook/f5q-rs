@@ -32,11 +32,7 @@ pub mod graph;
 #[cfg(feature = "cli")]
 pub mod grep;
 #[cfg(feature = "cli")]
-mod input;
-#[cfg(feature = "cli")]
 pub mod irule;
-#[cfg(feature = "cli")]
-pub(crate) mod live;
 #[cfg(feature = "cli")]
 pub mod merge;
 #[cfg(feature = "cli")]

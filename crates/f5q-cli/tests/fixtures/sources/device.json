@@ -968,11 +968,52 @@
   },
   {
     "query": ".ltm.policy[]",
-    "rest": {
-      "exit": 0,
-      "output": [],
-      "stderr": "warning: 127.0.0.1: the device does not have ltm policy"
-    },
+    "rest": [
+      {
+        "kind": "ltm policy",
+        "full-path": "/Shop/paths",
+        "fields": {
+          "name": "paths",
+          "full-path": "/Shop/paths",
+          "strategy": "first-match",
+          "controls": [],
+          "requires": [],
+          "rules": [
+            {
+              "kind": "ltm policy-rule",
+              "full-path": "images",
+              "fields": {
+                "name": "images",
+                "ordinal": 0,
+                "conditions": [],
+                "actions": [
+                  {
+                    "kind": "ltm policy-action",
+                    "full-path": "0",
+                    "fields": {
+                      "index": 0,
+                      "target": "forward",
+                      "verb": "select",
+                      "pool": "/Shop/images",
+                      "location": "",
+                      "name": "",
+                      "value": "",
+                      "path": "",
+                      "query": "",
+                      "host": "",
+                      "event": "request"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "",
+          "status": "published",
+          "last-modified": ""
+        }
+      }
+    ],
     "tmsh": [
       {
         "kind": "ltm policy",

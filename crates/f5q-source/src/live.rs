@@ -1,29 +1,33 @@
 // Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
 // SPDX-License-Identifier: MIT
 
-//! A device as the input of a query: `rest://HOST` or `tmsh://HOST`.
+//! A device as the input of a query: `bigip://HOST`, `rest://HOST` or
+//! `tmsh://HOST`.
 //!
-//! The adaptor reads each kind that the query looks at into a view, and the
+//! With `bigip://` the adaptor has iControl REST and tmsh, and uses tmsh for
+//! what REST does not give. The adaptor reads each kind that the query looks at into a view, and the
 //! engine reads the fields of those views. The source is read-only.
 
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use bigip_adaptor::access::{Access, AccountRef, Partition};
-use bigip_control::blocking::{Adaptor, Device, Drivers, Providers};
+use bigip_control::blocking::{Adaptor, Device, Driver, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
-use bigip_control::{Call, Class, Delivery, Error, Problem, Read, View};
+use bigip_control::{Call, Class, Delivery, Problem, Read, View};
 use f5q_query::projection::unstructured;
 
-use super::remote::auth::{Credentials, ResolveOptions, resolve_credentials};
-use super::remote::{rest, ssh};
+use crate::auth::{Credentials, ResolveOptions, resolve_credentials};
+use crate::stanza::stanzas;
+use crate::{Options, rest, ssh};
 
 /// The limit of one REST exchange, in seconds.
 const TIMEOUT: f64 = 30.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Carrier {
+pub enum Carrier {
     Rest,
     Tmsh,
 }
@@ -31,25 +35,49 @@ enum Carrier {
 /// The parts of `rest://[USER@]HOST[:PORT]`. A host with colons is an IPv6
 /// address and has brackets.
 #[derive(Debug, PartialEq, Eq)]
-struct Address<'a> {
-    carrier: Carrier,
-    user: Option<&'a str>,
-    host: &'a str,
-    port: Option<u16>,
+pub struct Address<'a> {
+    /// The carriers, in the order that the adaptor asks them.
+    pub carriers: Vec<Carrier>,
+    pub user: Option<&'a str>,
+    pub host: &'a str,
+    pub port: Option<u16>,
+    pub ssh_port: Option<u16>,
 }
 
 /// Whether an input names a device and not a file.
-pub(super) fn is_live(input: &str) -> bool {
-    input.starts_with("rest://") || input.starts_with("tmsh://")
+#[must_use]
+pub fn is_live(input: &str) -> bool {
+    ["bigip://", "rest://", "tmsh://"]
+        .iter()
+        .any(|scheme| input.starts_with(scheme))
 }
 
 impl<'a> Address<'a> {
+    /// The carriers that words such as `rest tmsh` name.
+    pub(crate) fn carriers(words: &str) -> Result<Vec<Carrier>, String> {
+        let carriers: Vec<_> = words
+            .split_whitespace()
+            .map(|word| match word {
+                "rest" => Ok(Carrier::Rest),
+                "tmsh" => Ok(Carrier::Tmsh),
+                _ => Err(format!("{word}: expected rest or tmsh")),
+            })
+            .collect::<Result<_, _>>()?;
+        match carriers.as_slice() {
+            [] => Err("expected rest or tmsh".to_owned()),
+            [first, second] if first == second => Err(format!("{words}: a carrier is there twice")),
+            [_] | [_, _] => Ok(carriers),
+            _ => Err(format!("{words}: a carrier is there twice")),
+        }
+    }
+
     fn parse(input: &'a str) -> Result<Self, String> {
-        let invalid = || format!("{input}: expected rest://[USER@]HOST[:PORT] or tmsh://…");
+        let invalid = || format!("{input}: expected bigip://[USER@]HOST, rest://… or tmsh://…");
         let (scheme, rest) = input.split_once("://").ok_or_else(invalid)?;
-        let carrier = match scheme {
-            "rest" => Carrier::Rest,
-            "tmsh" => Carrier::Tmsh,
+        let carriers = match scheme {
+            "bigip" => vec![Carrier::Rest, Carrier::Tmsh],
+            "rest" => vec![Carrier::Rest],
+            "tmsh" => vec![Carrier::Tmsh],
             _ => return Err(invalid()),
         };
         let rest = rest.strip_suffix('/').unwrap_or(rest);
@@ -78,11 +106,14 @@ impl<'a> Address<'a> {
         if host.is_empty() || host.contains('/') || user == Some("") {
             return Err(invalid());
         }
+        // With both carriers, a port is the one of REST.
+        let over_ssh = carriers[0] == Carrier::Tmsh;
         Ok(Self {
-            carrier,
+            carriers,
             user,
             host,
-            port,
+            port: port.filter(|_| !over_ssh),
+            ssh_port: port.filter(|_| over_ssh),
         })
     }
 }
@@ -91,7 +122,7 @@ type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool>>;
 
 /// One device, and the views of each kind that was read from it.
 #[derive(Debug)]
-pub(super) struct Live {
+pub struct Live {
     device: Device,
     name: String,
     read: BTreeMap<String, Vec<View>>,
@@ -108,23 +139,35 @@ pub(super) struct Live {
 }
 
 impl Live {
-    pub(super) fn open(input: &str, insecure: bool, no_prompt: bool) -> Result<Self, String> {
+    /// # Errors
+    /// The address is not valid, or the credentials are not complete.
+    pub fn open(input: &str, options: &Options) -> Result<Self, String> {
         let address = Address::parse(input)?;
-        let port = |carrier| address.port.filter(|_| address.carrier == carrier);
+        Self::connect(address.host, &address, options)
+    }
+
+    /// `name` is the authority of the adaptor, and names the device in each
+    /// message.
+    pub(crate) fn connect(
+        name: &str,
+        address: &Address<'_>,
+        options: &Options,
+    ) -> Result<Self, String> {
         let credentials = resolve_credentials(&ResolveOptions {
             host: Some(address.host),
             user: address.user,
             password: None,
-            port: port(Carrier::Rest),
-            ssh_port: port(Carrier::Tmsh),
-            interactive: !no_prompt,
+            port: address.port,
+            ssh_port: address.ssh_port,
+            interactive: !options.no_prompt,
         })?;
-        let (device, administrator) = open_device(address.carrier, &credentials, insecure)?;
+        let (device, administrator) =
+            open_device(name, &address.carriers, &credentials, options.insecure)?;
         Ok(Self {
             device,
             administrator,
             hidden: false,
-            name: address.host.to_owned(),
+            name: name.to_owned(),
             read: BTreeMap::new(),
             absent: Vec::new(),
             unread: Vec::new(),
@@ -134,13 +177,60 @@ impl Live {
 
     /// Whether the device has a kind that the query looks at and that was not
     /// read.
-    pub(super) fn incomplete(&self) -> bool {
+    pub fn incomplete(&self) -> bool {
         !self.unread.is_empty()
     }
 
     /// The views of every kind that was read.
-    pub(super) fn views(&self) -> Vec<View> {
+    pub fn views(&self) -> Vec<View> {
         self.read.values().flatten().cloned().collect()
+    }
+
+    /// The kinds that the device has, or can have, and that were not read.
+    #[must_use]
+    pub fn unread(&self) -> &[String] {
+        &self.unread
+    }
+
+    /// Reads each kind, and goes on after one that the device refuses. See
+    /// [`Self::unread`].
+    ///
+    /// # Errors
+    /// The device cannot be read.
+    pub fn load_each<'k>(
+        &mut self,
+        kinds: impl IntoIterator<Item = &'k str>,
+    ) -> Result<(), String> {
+        for kind in kinds {
+            self.load(kind, false)?;
+        }
+        Ok(())
+    }
+
+    /// What was read, as configuration text with the version of the device.
+    /// Queries read [`Self::views`]. This is for what needs a text, such as a
+    /// page that shows it.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut text = String::new();
+        if let Some(version) = self.version() {
+            let _ = writeln!(text, "#TMSH-VERSION: {version}\n");
+        }
+        for view in self.read.values().flatten() {
+            text += &stanzas(view).text;
+        }
+        text
+    }
+
+    /// The version that the device gives for itself, if `cm device` was read.
+    fn version(&self) -> Option<String> {
+        let devices = self.read.get("cm device")?.iter().flat_map(View::objects);
+        let mut devices = devices.filter(|device| {
+            let own = device.field("self-device").value().map(ToString::to_string);
+            own.is_some_and(|own| own == "true")
+        });
+        let version = devices.next()?.field("version").value()?.to_string();
+        Some(version).filter(|version| !version.is_empty())
     }
 
     /// Reads every object of a kind, or of each kind in a family such as
@@ -149,7 +239,7 @@ impl Live {
     /// A kind that the device refuses is an error if the query names it. It is
     /// a warning if a walk of the links can end there, or if the device gives
     /// another kind of the family.
-    pub(super) fn load(&mut self, kind: &str, named: bool) -> Result<bool, String> {
+    pub fn load(&mut self, kind: &str, named: bool) -> Result<bool, String> {
         let new = !self.read.contains_key(kind);
         if new {
             self.read_kind(kind)?;
@@ -230,54 +320,60 @@ impl Drop for Live {
     }
 }
 
+/// The only place that names a driver: [`Adaptor::open`] takes a connection
+/// only in one. The adaptor chooses between them.
 fn open_device(
-    carrier: Carrier,
+    name: &str,
+    carriers: &[Carrier],
     credentials: &Credentials,
     insecure: bool,
 ) -> Result<(Device, Administrator), String> {
     let account = AccountRef {
         name: credentials.user.as_str().into(),
-        authority: credentials.host.as_str().into(),
+        authority: name.into(),
     };
-    let (drivers, administrator): (Drivers, Administrator) = match carrier {
-        Carrier::Rest => {
-            let exchange = rest::exchange(credentials, insecure, TIMEOUT)?;
-            let driver = rest::driver(credentials, insecure, TIMEOUT)?;
-            let read = move || is_administrator(&Access::read_rest(&Call::new(), &driver, account));
-            let connection = Connection::exchange(exchange);
-            (
-                RestDriver::new(connection).into(),
-                LazyCell::new(Box::new(read)),
-            )
+    let mut drivers: Vec<Driver> = Vec::new();
+    let mut readers: Vec<Box<dyn Fn() -> Result<Access, Problem>>> = Vec::new();
+    for carrier in carriers {
+        let account = account.clone();
+        match carrier {
+            Carrier::Rest => {
+                let connection =
+                    Connection::exchange(rest::exchange(credentials, insecure, TIMEOUT)?);
+                let driver = RestDriver::new(connection.clone());
+                drivers.push(RestDriver::new(connection).into());
+                readers.push(Box::new(move || {
+                    Access::read_rest(&Call::new(), &driver, account.clone())
+                }));
+            }
+            Carrier::Tmsh => {
+                let connection = Connection::tmsh(ssh::reads(credentials)?);
+                let driver = TmshDriver::new(connection.clone());
+                drivers.push(TmshDriver::new(connection).into());
+                readers.push(Box::new(move || {
+                    Access::read_tmsh(&Call::new(), &driver, account.clone())
+                }));
+            }
         }
-        Carrier::Tmsh => {
-            let ssh = ssh::reads(credentials)?;
-            let driver = TmshDriver::new(ssh.clone());
-            let read = move || is_administrator(&Access::read_tmsh(&Call::new(), &driver, account));
-            let connection = Connection::tmsh(ssh);
-            (
-                TmshDriver::new(connection).into(),
-                LazyCell::new(Box::new(read)),
-            )
-        }
+    }
+    let read = move || {
+        let access = readers.iter().find_map(|read| read().ok());
+        access.is_some_and(|access| is_administrator(&access))
     };
-    let describe = |error: &Error| error.problem().to_string();
-    Adaptor::open(
-        [(credentials.host.as_str(), drivers)],
-        Providers::in_memory(),
-    )
-    .and_then(|adaptor| adaptor.device(&credentials.host))
-    .map(|device| (device, administrator))
-    .map_err(|error| describe(&error))
+    Adaptor::open([(name, drivers)], Providers::in_memory())
+        .and_then(|adaptor| adaptor.device(name))
+        .map(|device| {
+            let administrator: Administrator = LazyCell::new(Box::new(read));
+            (device, administrator)
+        })
+        .map_err(|error| error.problem().to_string())
 }
 
 /// An account that the device does not know, such as one of a TACACS+ server,
 /// has no role to read.
-fn is_administrator(access: &Result<Access, Problem>) -> bool {
-    access.as_ref().is_ok_and(|access| {
-        let role = access.roles.get(&Partition::All);
-        role.is_some_and(|role| &**role == "admin")
-    })
+fn is_administrator(access: &Access) -> bool {
+    let role = access.roles.get(&Partition::All);
+    role.is_some_and(|role| &**role == "admin")
 }
 
 /// The kinds of the catalogue in a projected kind: the kind itself, or each
@@ -337,11 +433,11 @@ fn unknown_word(problem: &Problem) -> bool {
 mod tests {
     use f5q_query::objects::Supplied;
     use f5q_query::runner::{QueryOptions, run_query};
+    use f5q_query::supplied::is_supplied;
     use serde_json::json;
 
-    use super::super::remote::canned;
-    use super::super::remote::stanza::stanzas;
     use super::*;
+    use crate::canned;
 
     /// The JSON answer of a query to one view, or to text.
     fn answer(source: Result<View, &str>, query: &str) -> serde_json::Value {
@@ -621,19 +717,66 @@ mod tests {
     }
 
     #[test]
+    fn a_supplied_object_is_not_one_of_the_user() {
+        let supplied = |view: View| {
+            let mut objects = view.objects().filter(|object| object.parent().is_none());
+            is_supplied(objects.next().unwrap())
+        };
+        for (kind, name, parent, expected) in [
+            ("ltm monitor tcp", "/Common/tcp", "none", true),
+            (
+                "ltm monitor https",
+                "/Common/https_443",
+                "/Common/https",
+                true,
+            ),
+            ("ltm monitor tcp", "/Common/mine", "/Common/tcp", false),
+            (
+                "ltm profile tcp",
+                "/Common/tcp-lan-optimized",
+                "/Common/tcp",
+                true,
+            ),
+            ("ltm profile tcp", "/Common/mine", "/Common/tcp", false),
+            ("ltm profile tcp", "/Shop/tcp", "/Common/tcp", false),
+        ] {
+            let item = json!({ "name": "x", "fullPath": name, "defaultsFrom": parent });
+            assert_eq!(
+                supplied(canned::rest(kind, &item)),
+                expected,
+                "rest {kind} {name}"
+            );
+            let text = format!(
+                "{kind} {} {{\n    defaults-from {}\n}}\n",
+                &name[1..],
+                parent.trim_start_matches('/')
+            );
+            assert_eq!(
+                supplied(canned::tmsh(kind, &text)),
+                expected,
+                "tmsh {kind} {name}"
+            );
+        }
+        let pool = json!({ "name": "http", "fullPath": "/Common/http" });
+        assert!(!supplied(canned::rest("ltm pool", &pool)));
+    }
+
+    #[test]
     fn an_address_has_an_optional_user_and_port() {
-        let parse = |input| Address::parse(input).map(|a| (a.carrier, a.user, a.host, a.port));
+        let parse =
+            |input| Address::parse(input).map(|a| (a.carriers, a.user, a.host, a.port, a.ssh_port));
+        let (rest, tmsh) = (Carrier::Rest, Carrier::Tmsh);
         assert_eq!(
-            parse("rest://bigip.example"),
-            Ok((Carrier::Rest, None, "bigip.example", None))
+            parse("bigip://bigip.example"),
+            Ok((vec![rest, tmsh], None, "bigip.example", None, None))
         );
         assert_eq!(
             parse("tmsh://admin@192.0.2.1:2222/"),
-            Ok((Carrier::Tmsh, Some("admin"), "192.0.2.1", Some(2222)))
+            Ok((vec![tmsh], Some("admin"), "192.0.2.1", None, Some(2222)))
         );
         assert_eq!(
             parse("rest://[2001:db8::1]:8443"),
-            Ok((Carrier::Rest, None, "2001:db8::1", Some(8443)))
+            Ok((vec![rest], None, "2001:db8::1", Some(8443), None))
         );
         for bad in [
             "rest://",

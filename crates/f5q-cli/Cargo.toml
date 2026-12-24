@@ -31,6 +31,7 @@ bigip-adaptor = { workspace = true, features = ["ssh"], optional = true }
 bigip-control = { workspace = true, features = ["ssh"], optional = true }
 bigip-control-protocol = { workspace = true, optional = true }
 f5q-query = { path = "../f5q-query", optional = true }
+f5q-source = { path = "../f5q-source", optional = true }
 tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
@@ -41,21 +42,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 indexmap = "2"
-# UTC fetch timestamps and credential prompts.
+# UTC fetch timestamps.
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
-rpassword = { version = "7", optional = true }
 # `encrypt-secrets` / `decrypt-secrets`: F5 master-key (`f5mku`) AES-ECB crypto,
 # now in the shared, wasm-friendly `bigip-f5mku` crate.
 bigip-f5mku = { workspace = true, optional = true }
 
 [dev-dependencies]
-base64 = "0.23"
-flate2 = "1"
-russh = "0.66.1"
-russh-sftp = "4"
-rustls = "0.23"
-tar = "0.4"
-tokio = { version = "1", features = ["rt", "net"] }
+f5q-fixture = { path = "../f5q-fixture" }
 
 [features]
 default = ["cli"]
@@ -70,13 +64,13 @@ cli = [
     "dep:bigip-control",
     "dep:bigip-control-protocol",
     "dep:f5q-query",
+    "dep:f5q-source",
     "dep:tcl-core-types",
     "dep:tcl-lexer",
     "dep:bigip-f5mku",
     "dep:tcl-lsp-core",
     "dep:tcl-registry",
     "dep:jiff",
-    "dep:rpassword",
 ]
 
 [lints]

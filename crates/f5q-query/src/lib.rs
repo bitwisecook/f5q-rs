@@ -56,6 +56,7 @@ pub mod renderers;
 pub mod rewrite;
 pub mod runner;
 pub mod special;
+pub mod supplied;
 pub mod value;
 pub mod view;
 

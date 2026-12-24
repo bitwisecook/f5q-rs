@@ -11,27 +11,17 @@
 //!
 //! Run with `F5Q_BLESS=1` to rewrite the golden files, then review the diff.
 
-#[path = "sources/https.rs"]
-mod https;
-#[path = "sources/ssh.rs"]
-mod ssh;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use f5q_fixture::{
+    CHECKOUT, CHECKOUT_REST, MASK_V6, PASSPHRASE, PASSWORD, TMSH_VIRTUAL, USER, archive,
+    checkout_qkview, checkout_ucs, closed_port, encrypted_ucs, https, ssh,
+};
 use serde_json::{Value, json};
-
-const CHECKOUT: &str = include_str!("../../../fixtures/sources/checkout.conf");
-const CHECKOUT_REST: &str = include_str!("../../../fixtures/sources/checkout.json");
-const TMSH_VIRTUAL: &str = include_str!("../../../fixtures/sources/tmsh-list-virtual.txt");
-const USER: &str = "reader";
-const MASK_V6: &str = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
-const PASSWORD: &str = "fixture";
-/// The passphrase of `sample-encrypted.ucs`.
-const PASSPHRASE: &str = "correct horse battery staple";
 
 const QUERIES: &[&str] = &[
     // Every projected object, with the value of each absent field.
@@ -147,116 +137,6 @@ fn answers(input: &str, stdin: &[u8]) -> Value {
             }
         })
         .collect()
-}
-
-fn checkout_ucs() -> Vec<u8> {
-    archive(&[
-        ("config/ucs_version", "Product BIG-IP\n"),
-        ("config/bigip.conf", CHECKOUT),
-    ])
-}
-
-fn checkout_qkview() -> Vec<u8> {
-    archive(&[("config/bigip.conf", CHECKOUT)])
-}
-
-/// A gzip tar, which is the form of a UCS and of a `QKView`.
-fn archive(members: &[(&str, &str)]) -> Vec<u8> {
-    let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    let mut archive = tar::Builder::new(gzip);
-    for (member, text) in members {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
-        header.set_mode(0o644);
-        archive
-            .append_data(&mut header, member, text.as_bytes())
-            .unwrap();
-    }
-    archive.into_inner().unwrap().finish().unwrap()
-}
-
-fn encrypted_ucs() -> Vec<u8> {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    std::fs::read(fixtures.join("sample-encrypted.ucs")).unwrap()
-}
-
-/// A shell command of the client that starts tmsh, answered from the checkout
-/// configuration.
-fn shell(command: &str) -> Result<String, String> {
-    if command == "true" {
-        return Ok(String::new());
-    }
-    let command = command.strip_prefix("tmsh ").expect(command);
-    let command = command.strip_prefix("-q ").unwrap_or(command);
-    let command = match command.strip_prefix("-c ") {
-        Some(quoted) => quoted.trim_matches('\''),
-        None => command,
-    };
-    if let Some(target) = command.strip_prefix("cd /Common; list net stp") {
-        assert_eq!(target, " all-properties");
-        return Ok("net stp cist {\n    priority 4096\n}\n".to_owned());
-    }
-    let root = command.strip_prefix("cd / ; ");
-    match root.or_else(|| command.strip_prefix("cd /; ")) {
-        Some(command) => tmsh_list(command).map(|text| relative(&text)),
-        None => tmsh_list(command),
-    }
-}
-
-/// Text as tmsh writes it in the root folder: each path without its first `/`.
-fn relative(text: &str) -> String {
-    if text.starts_with("ltm rule ") {
-        return text.replacen("ltm rule /", "ltm rule ", 1);
-    }
-    [" /Common/", " /Shop/"]
-        .iter()
-        .fold(text.to_owned(), |text, path| {
-            text.replace(path, &path.replacen('/', "", 1))
-        })
-}
-
-/// `tmsh list <type> <path>`, or `tmsh list <type> recursive`.
-fn tmsh_list(command: &str) -> Result<String, String> {
-    let target = command.strip_prefix("list ").expect(command);
-    if target == "sys db security.configexport value" {
-        return Ok("sys db security.configexport {\n    value \"true\"\n}\n".to_owned());
-    }
-    let target = target.strip_suffix(" all-properties").unwrap_or(target);
-    // Some kinds do not take `recursive`, and tmsh then reads it as a name.
-    if target == "net stp recursive" {
-        return Err("01020036:3: The requested STP (/recursive) was not found.".to_owned());
-    }
-    if target == "sys folder recursive one-line" {
-        return Ok("sys folder / { }\nsys folder Common { }\nsys folder Shop { }\n".to_owned());
-    }
-    if target == "net stp" {
-        return Ok(String::new());
-    }
-    if target == "net interface recursive" {
-        return Err("01070822:3: Access Denied: the role cannot read interfaces.".to_owned());
-    }
-    let (header, all) = match target.strip_suffix(" recursive") {
-        Some(kind) => (format!("{kind} /"), true),
-        None => (format!("{target} {{"), false),
-    };
-    let mut found = String::new();
-    let mut depth = 0;
-    for line in CHECKOUT.split_inclusive('\n') {
-        if depth > 0 || line.starts_with(&header) {
-            found += line;
-            depth += line.matches('{').count();
-            depth -= line.matches('}').count();
-        }
-    }
-    if found.is_empty() && !all {
-        let path = target.rsplit(' ').next().unwrap();
-        return Err(format!(
-            "01020036:3: The requested object ({path}) was not found."
-        ));
-    }
-    // Unlike a saved configuration, `list` always states the mask.
-    let source = "    source ::%5/0\n";
-    Ok(found.replace(source, &format!("    mask {MASK_V6}\n{source}")))
 }
 
 // Archive
@@ -669,7 +549,7 @@ fn a_link_query_reads_every_kind_of_a_device() {
         json!([[
             ["blue", ["/Shop/checkout"]],
             ["green", ["/Shop/route"]],
-            ["images", []]
+            ["images", ["/Shop/paths"]]
         ]])
     );
     assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
@@ -1187,4 +1067,97 @@ fn every_reading_command_uses_the_partition_of_a_list() {
     let cleanup = run(&["cleanup", &input]);
     assert!(cleanup.contains("/Shop/spare"), "{cleanup}");
     assert!(!cleanup.contains("delete ltm pool /Shop/blue"), "{cleanup}");
+}
+
+// An estate
+
+#[test]
+fn an_estate_gives_the_answer_of_each_device_and_archive() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let device = ssh::Endpoint::start();
+    let scratch = Scratch::new();
+    scratch.write("lb-d.ucs", &checkout_ucs());
+    let text = format!(
+        "estate shops\nsite lab -labels {{user {USER}}} {{\n    \
+         device lb-a -address 127.0.0.1 -labels {{connect rest port {rest}}}\n    \
+         device lb-b -address 127.0.0.1 -labels {{connect tmsh ssh-port {ssh}}}\n    \
+         device lb-c -address 127.0.0.1 -labels {{port {rest} ssh-port {ssh}}}\n}}\n\
+         device lb-d -labels {{archive lb-d.ucs}}\ndevice fw -kind firewall\n",
+        rest = https.port,
+        ssh = device.port,
+    );
+    let input = format!("estate:{}", scratch.write("shops.tcl", text.as_bytes()));
+    let query = ".ltm.pool[] | [.name, [.members[].name]]";
+    let run = ask(&input, query);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    let output: Vec<Value> = serde_json::from_str(&run.stdout).unwrap();
+    let names: Vec<_> = output.iter().map(|one| &one["uri"]).collect();
+    assert_eq!(
+        names,
+        [
+            "bigip://lb-a",
+            "bigip://lb-b",
+            "bigip://lb-c",
+            "bigip://lb-d"
+        ]
+    );
+    let scf = scratch.write("bigip.conf", CHECKOUT.as_bytes());
+    let expected: Value = serde_json::from_str(&ask(&scf, query).stdout).unwrap();
+    for one in &output {
+        assert_eq!(one["values"], expected, "{}", one["uri"]);
+    }
+    let run = ask(&input, "first(.ltm.pool[]) | source_file(.)");
+    assert!(run.stdout.contains("\"bigip://lb-c\""), "{}", run.stdout);
+}
+
+#[test]
+fn a_device_that_cannot_be_read_is_named_in_the_answer_of_an_estate() {
+    let https = https::Endpoint::start(CHECKOUT_REST);
+    let scratch = Scratch::new();
+    let text = format!(
+        "device lb-a -address 127.0.0.1 -labels {{user {USER} connect rest port {}}}\n\
+         device lb-b -address 127.0.0.1 -labels {{user {USER} connect rest port {}}}\n",
+        https.port,
+        closed_port(),
+    );
+    let input = format!("estate:{}", scratch.write("shops.tcl", text.as_bytes()));
+    let run = ask(&input, ".ltm.pool[].name");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("bigip://lb-b is not in the answer: lb-b: ")
+    );
+    let output: Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(output[0]["uri"], "bigip://lb-a");
+    assert_ne!(output[0]["values"], json!([]));
+    assert_eq!(output[1]["uri"], "bigip://lb-b");
+    assert!(output[1]["error"].is_string() && output[1]["values"].is_null());
+    assert!(!format!("{}{}", run.stdout, run.stderr).contains(PASSWORD));
+    let query = ".ltm.pool[].name";
+    let args = [
+        "query",
+        "--strict",
+        "--insecure",
+        "--no-prompt",
+        query,
+        &input,
+    ];
+    assert_eq!(f5(&args, b"", &scratch.0).code, 2);
+}
+
+/// With both carriers, tmsh answers if REST does not.
+#[test]
+fn a_device_with_two_carriers_answers_over_tmsh_if_rest_is_down() {
+    let device = ssh::Endpoint::start();
+    let scratch = Scratch::new();
+    let text = format!(
+        "device lb-a -address 127.0.0.1 -labels {{user {USER} port {} ssh-port {}}}\n",
+        closed_port(),
+        device.port,
+    );
+    let input = format!("estate:{}", scratch.write("shops.tcl", text.as_bytes()));
+    let query = ".ltm.pool[] | provenance(.) | .source";
+    let run = ask(&input, query);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("\"tmsh\""), "{}", run.stdout);
 }

@@ -17,14 +17,15 @@ use f5q_query::projection::fields_of;
 
 /// The text of every object of a view, and the fields that it leaves out.
 #[derive(Debug, Default)]
-pub(in crate::commands) struct Stanzas {
+pub struct Stanzas {
     pub text: String,
     /// `kind field` for each field that a query can name, that the source
     /// gave, and that the view holds in a form without a structure.
     pub left_out: BTreeSet<String>,
 }
 
-pub(in crate::commands) fn stanzas(view: &View) -> Stanzas {
+#[must_use]
+pub fn stanzas(view: &View) -> Stanzas {
     let mut out = Stanzas::default();
     for object in view.objects().filter(|object| object.parent().is_none()) {
         out.object(object, view.schema());
@@ -226,7 +227,7 @@ fn named(object: Object<'_>, field: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::canned;
+    use crate::canned;
     use serde_json::json;
 
     use super::*;

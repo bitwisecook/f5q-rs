@@ -23,7 +23,7 @@ use russh_sftp::protocol::{
 };
 use tokio::net::TcpListener;
 
-use super::{PASSPHRASE, PASSWORD, USER, checkout_ucs, encrypted_ucs, shell};
+use crate::{PASSPHRASE, PASSWORD, USER, checkout_ucs, encrypted_ucs, shell};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -321,7 +321,7 @@ impl russh_sftp::server::Handler for Files {
             return Err(StatusCode::NoSuchFile);
         }
         self.open = if path.starts_with("/var/local/scf/") {
-            super::CHECKOUT.as_bytes().to_vec()
+            crate::CHECKOUT.as_bytes().to_vec()
         } else if path.starts_with("/var/local/ucs/") {
             if self.encrypted {
                 encrypted_ucs()
