@@ -8,7 +8,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use bigip_adaptor::CODE;
+use bigip_adaptor::{CLEAR, CODE, ENCRYPTED};
+use bigip_conf::hide::{HIDDEN, hide_in_block, is_hidden};
 use bigip_conf::view_text::{partitions, rooted, tmsh_text, undescribed_list};
 use bigip_conf_tree::objects::{keeps_backslashes, port_number};
 use bigip_conf_tree::parser::helpers::{
@@ -119,6 +120,7 @@ pub(crate) enum Carrier {
 pub(crate) struct Reader {
     carrier: Carrier,
     partitions: BTreeSet<String>,
+    pub(crate) show_secrets: bool,
 }
 
 impl Reader {
@@ -126,6 +128,7 @@ impl Reader {
         Self {
             carrier: Carrier::Text,
             partitions: BTreeSet::new(),
+            show_secrets: false,
         }
     }
 
@@ -138,6 +141,7 @@ impl Reader {
         Self {
             carrier,
             partitions: partitions(view),
+            show_secrets: false,
         }
     }
 
@@ -353,8 +357,47 @@ impl<'v> Facts<'v> {
         }
     }
 
-    /// A field by its tmsh name.
+    /// A field by its tmsh name, without its secrets.
     pub(crate) fn field(&self, name: &str) -> Fact {
+        let mut fact = self.stated_field(name);
+        let kind = match &self.body {
+            Body::Object { object, .. } => object.kind().as_str(),
+            Body::Settings { .. } => "",
+        };
+        // A person chooses the names of the records.
+        if self.reader.show_secrets || kind.starts_with("ltm data-group") {
+            return fact;
+        }
+        let hide = |text: &mut String| {
+            // The adaptor hid these already, and says how BIG-IP holds them.
+            let is_sealed = text.starts_with(CLEAR) || text.starts_with(ENCRYPTED);
+            if is_sealed {
+                return;
+            }
+            if is_hidden(kind, name, text) {
+                HIDDEN.clone_into(text);
+            } else if self.reader.carrier == Carrier::Text
+                && name != "description"
+                && text.contains(char::is_whitespace)
+            {
+                // A person can write several settings on one line, and the
+                // first then has the others in its value.
+                *text = hide_in_block(kind, text);
+            }
+        };
+        match &mut fact.content {
+            Content::Nothing | Content::Flag(_) => {}
+            Content::Word(text) => hide(text),
+            Content::Items(items) | Content::Lines(items) => items.iter_mut().for_each(hide),
+            Content::Block(text) => {
+                let setting = hide_in_block(kind, &format!("{name} {text}"));
+                setting[name.len() + 1..].clone_into(text);
+            }
+        }
+        fact
+    }
+
+    fn stated_field(&self, name: &str) -> Fact {
         let (object, observation, known, stanza) = match &self.body {
             Body::Object {
                 object,
@@ -487,8 +530,8 @@ impl<'v> Facts<'v> {
         }
     }
 
-    /// The adaptor hides a secret. The user of a file has its text already, so
-    /// the file gives the value.
+    /// The adaptor hides a secret, so the text of the file gives the value. See
+    /// [`Reader::show_secrets`].
     fn unsealed(name: &str, text: &str, stanza: &str) -> String {
         if !bigip_call::secret::is_secret_field(name) {
             return text.to_owned();

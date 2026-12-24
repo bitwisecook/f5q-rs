@@ -17,6 +17,7 @@ use f5q_query::eval::{EvalContext, Root, evaluate};
 use f5q_query::output::render;
 use f5q_query::parser::parse_query;
 use serde_json::{Map, Value, json};
+use std::rc::Rc;
 
 const ABSENT: &str = include_str!("../../../../fixtures/sources/absent.conf");
 
@@ -128,7 +129,8 @@ const LABELS: &[(&str, &[&str])] = &[
 
 fn objects(source: &str, module: &str, label: &str) -> Vec<Value> {
     let query = format!(".{module}[\"{label}\"][]");
-    let root = Root::bigip("fixture.conf", source.to_owned(), "Common");
+    let mut root = Root::bigip("fixture.conf", source.to_owned(), "Common");
+    Rc::get_mut(&mut root).unwrap().show_secrets = true;
     let values = evaluate(&parse_query(&query).unwrap(), &mut EvalContext::new(root))
         .unwrap_or_else(|error| panic!("{query}: {error}"));
     serde_json::from_str(&render(&values, "json").unwrap()).unwrap()

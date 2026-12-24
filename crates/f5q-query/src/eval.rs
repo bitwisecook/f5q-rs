@@ -76,6 +76,8 @@ pub struct Root {
     /// `rename` safety checks, and the `ltm rule` `.refs` projection — spans
     /// the whole namespace. Empty outside `--merge`.
     pub merged_view: RefCell<Option<Rc<MergedView>>>,
+    /// Gives the value of each secret. See [`QueryOptions`](crate::QueryOptions).
+    pub show_secrets: bool,
     /// Records each kind that a query looks at, when the runner asks for it.
     pub touched: Option<Touched>,
 }
@@ -150,6 +152,7 @@ impl Root {
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
+            show_secrets: false,
             touched: None,
         })
     }
@@ -174,6 +177,7 @@ impl Root {
             object_cache: RefCell::new(HashMap::new()),
             object_graph: RefCell::new(None),
             merged_view: RefCell::new(None),
+            show_secrets: false,
             touched: None,
         })
     }
@@ -193,14 +197,17 @@ impl Root {
 
     /// The objects that have a projection, read on first use.
     pub(crate) fn objects(&self) -> &Objects {
-        self.objects.get_or_init(|| match &self.supplied {
-            _ if self.is_json() => Objects::empty(),
-            Some(Supplied::Device(views)) => Objects::from_views(views),
-            Some(Supplied::Archive(set)) => {
-                let partition = self.partition_given.then_some(self.partition.as_str());
-                Objects::from_set(ConfigSet::clone(set), partition)
-            }
-            None => Objects::from_text(&self.source, &self.partition),
+        self.objects.get_or_init(|| {
+            let objects = match &self.supplied {
+                _ if self.is_json() => Objects::empty(),
+                Some(Supplied::Device(views)) => Objects::from_views(views),
+                Some(Supplied::Archive(set)) => {
+                    let partition = self.partition_given.then_some(self.partition.as_str());
+                    Objects::from_set(ConfigSet::clone(set), partition)
+                }
+                None => Objects::from_text(&self.source, &self.partition),
+            };
+            objects.show_secrets(self.show_secrets)
         })
     }
 

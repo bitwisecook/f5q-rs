@@ -32,6 +32,7 @@ use crate::inputs::{InputSpec, parse_input};
 use crate::objects::Supplied;
 use crate::value::Value;
 use crate::view::listed_partition;
+use bigip_conf::hide::HIDDEN;
 
 /// Explicit, ambient-free configuration for a query run.
 ///
@@ -76,6 +77,9 @@ pub struct QueryOptions {
     /// files, and two sources defining the same `(kind, full-path)` are
     /// refused. When `false` (the default) the query runs once per source.
     pub merge: bool,
+    /// Give the values of the secrets in a file. When `false`, a query gives
+    /// `<REDACTED>` in place of each one. A device never gives them.
+    pub show_secrets: bool,
     /// For each URI, what the caller has read already.
     pub supplied: HashMap<String, Supplied>,
     /// Records the kinds that the query looks at. See [`Touched`].
@@ -93,6 +97,7 @@ impl std::fmt::Debug for QueryOptions {
             .field("ucs_cert_reader", &self.ucs_cert_reader.is_some())
             .field("files_reader", &self.files_reader.is_some())
             .field("merge", &self.merge)
+            .field("show_secrets", &self.show_secrets)
             .field("supplied", &self.supplied.keys())
             .field("touched", &self.touched)
             .finish()
@@ -162,6 +167,7 @@ fn build_root(uri: &str, source: &str, opts: &QueryOptions) -> std::rc::Rc<Root>
     if let Some(root) = Rc::get_mut(&mut root) {
         root.touched.clone_from(&opts.touched);
         root.partition_given = partition_given;
+        root.show_secrets = opts.show_secrets;
         root.supplied = match opts.supplied.get(uri) {
             // After an edit the archive is not the source any more.
             Some(Supplied::Archive(set)) if set.text() != source => None,
@@ -181,7 +187,15 @@ fn apply_edits(
     if plan.uris().any(device) {
         return Err(QueryError::edit("a query cannot change a device"));
     }
-    apply(plan, sources)
+    let applied = apply(plan, sources)?;
+    let hidden = |text: &str| text.matches(HIDDEN).count();
+    let is_lost = |one: &AppliedSource| hidden(&one.new_source) > hidden(&one.original);
+    if !opts.show_secrets && applied.values().any(is_lost) {
+        return Err(QueryError::edit(
+            "the edit writes <REDACTED> in place of a secret, use --show-secrets",
+        ));
+    }
+    Ok(applied)
 }
 
 /// Parse every structured side-input into a JSON-backed [`Root`] keyed by

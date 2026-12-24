@@ -52,6 +52,7 @@ use f5q_source::{Options, Source, is_remote};
 
 use crate::cli::FormatArgs;
 
+use bigip_conf::hide::{hide_in_block, hide_secrets};
 use tcl_cli_support::difflib;
 
 /// Percent-decode a URI component (the inverse of the `file_uri` encoder in
@@ -660,6 +661,7 @@ pub struct QueryFlags {
     pub write: bool,
     pub in_place: bool,
     pub strict: bool,
+    pub show_secrets: bool,
 }
 
 /// The live-probe flags (`--enable-probes` / `--ca-bundle`). Threaded
@@ -920,6 +922,7 @@ pub fn run_query_verb(
         // inject a reader over the same passphrase resolution.
         files_reader: Some(make_files_reader(archives)),
         merge: flags.merge,
+        show_secrets: flags.show_secrets,
         supplied,
         touched: (!devices.live.is_empty()).then(Default::default),
     };
@@ -1071,8 +1074,11 @@ fn emit_mutation(
         // The shared `difflib` yields the diff as a line list (each line keeps
         // its terminator); the default unified-diff context is 3 — join the
         // lines to reproduce the previous concatenated string.
-        let diff = difflib::unified_diff(&a, &b, &from, &to, 3).join("");
-        write!(out, "{diff}")?;
+        let mut diff = difflib::unified_diff(&a, &b, &from, &to, 3);
+        if !flags.show_secrets {
+            hide_in_diff(&mut diff, &[&applied.original, &applied.new_source]);
+        }
+        write!(out, "{}", diff.join(""))?;
     }
     if !any_changed {
         if flags.strict {
@@ -1085,6 +1091,29 @@ fn emit_mutation(
         return Ok(1);
     }
     Ok(0)
+}
+
+/// Hides the secrets in the lines of a diff. A line does not show its object, so
+/// the whole texts tell which lines have a secret.
+fn hide_in_diff(diff: &mut [String], texts: &[&str]) {
+    let mut hidden = HashMap::new();
+    for text in texts {
+        let shown = hide_secrets(text).0;
+        // A value of several lines has one line in the other text.
+        if shown.lines().count() == text.lines().count() {
+            hidden.extend(text.lines().zip(shown.lines().map(str::to_owned)));
+        }
+    }
+    for line in diff {
+        let Some((mark, rest)) = line.split_at_checked(1) else {
+            continue;
+        };
+        let text = rest.trim_end_matches(['\r', '\n']);
+        *line = match hidden.get(text) {
+            Some(shown) => format!("{mark}{shown}{}", &rest[text.len()..]),
+            None => format!("{mark}{}", hide_in_block("", rest)),
+        };
+    }
 }
 
 /// Render the per-file values (read path).

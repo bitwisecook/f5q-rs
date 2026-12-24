@@ -8,6 +8,8 @@
 //! JSON is emitted as 2-space-indented JSON; otherwise the object is rendered
 //! to an SCF stanza and passed through `render_config`.
 
+use bigip_conf::hide::{hide_in_json, hide_secrets};
+
 use super::emit::render_config;
 use super::remote::auth::{ResolveOptions, resolve_credentials};
 use super::remote::json_compat::dumps_indent2;
@@ -26,6 +28,7 @@ pub struct PullArgs<'a> {
     pub no_prompt: bool,
     pub insecure: bool,
     pub json: bool,
+    pub show_secrets: bool,
     pub timeout: f64,
     pub format: &'a str,
     pub transaction: bool,
@@ -52,10 +55,21 @@ pub fn run_pull(args: &PullArgs) -> u8 {
 
     let (kind, path) = (args.kind, args.full_path);
     let output = if args.json {
-        pull_object(&creds, kind, path, args.insecure, args.timeout)
-            .map(|object| dumps_indent2(&object) + "\n")
+        pull_object(&creds, kind, path, args.insecure, args.timeout).map(|mut object| {
+            if !args.show_secrets {
+                hide_in_json(kind, &mut object);
+            }
+            dumps_indent2(&object) + "\n"
+        })
     } else {
         pull_text(&creds, kind, path, args.insecure, args.timeout)
+            .map(|text| {
+                if args.show_secrets {
+                    text
+                } else {
+                    hide_secrets(&text).0
+                }
+            })
             .map(|text| render_config(&text, args.format, "create", args.transaction, ""))
     };
     match output {

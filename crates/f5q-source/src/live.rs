@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use bigip_adaptor::access::{Access, AccountRef, Partition};
+use bigip_conf::hide::hide_secrets;
 use bigip_control::blocking::{Adaptor, Device, Driver, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
@@ -269,7 +270,8 @@ impl Live {
         }
         for view in self.read.values().flatten() {
             let one = stanzas_of(view, &wanted);
-            all.text += &one.text;
+            // The adaptor does not know the name of each secret.
+            all.text += &hide_secrets(&one.text).0;
             all.left_out.extend(one.left_out);
         }
         all

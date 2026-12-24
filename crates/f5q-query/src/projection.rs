@@ -40,6 +40,8 @@ use indexmap::IndexMap;
 
 use crate::errors::QueryError;
 use crate::eval::Root;
+use bigip_conf::hide::hide_secrets;
+
 use crate::facts::{Content, Fact, Facts, FieldStatus};
 use crate::objects::{Found, Objects, Provenance};
 use crate::value::{FieldSlot, ObjectRef, PathRef, Value};
@@ -2114,6 +2116,12 @@ fn build_object_ref(found: &Found, root: &Rc<Root>) -> Value {
     let stanza_slot = found
         .stanza
         .and_then(|(start, end)| slot(root, scan_back_to_line_start(&root.source, start), end));
+    let stanza_slot = stanza_slot.map(|mut slot| {
+        if !root.show_secrets {
+            slot.raw_text = hide_secrets(&slot.raw_text).0;
+        }
+        slot
+    });
     let mut field_slots = IndexMap::new();
     let mut member_slots = Vec::new().into_iter();
     // The slots are in the text after the header.

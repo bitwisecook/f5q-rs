@@ -414,6 +414,10 @@ pub enum Command {
         /// Bind a file via a registered input format (KIND NAME=PATH, repeatable).
         #[arg(long = "input", value_names = ["KIND", "NAME=PATH"], num_args = 2)]
         input: Vec<String>,
+        /// Print the values of secrets, such as passwords and community names.
+        /// Without it, each one is `<REDACTED>`.
+        #[arg(long)]
+        show_secrets: bool,
         /// Merge all configs into one namespace.
         #[arg(long)]
         merge: bool,
@@ -495,6 +499,11 @@ pub enum Command {
     },
 
     /// Strip secrets and remap public IPs into a configurable CIDR pool.
+    ///
+    /// A secret is found by the name of its setting. It is not found where it
+    /// has no name: in the code of an iRule, in a data group, or in the text that
+    /// a monitor sends. The command lists such objects at the end. Look at them
+    /// before you share the output.
     #[command(visible_alias = "sanitize")]
     Redact {
         /// bigip.conf / SCF file (`-` for stdin).
@@ -734,6 +743,10 @@ pub enum Command {
         /// Emit raw iControl REST JSON.
         #[arg(long)]
         json: bool,
+        /// Print the values of secrets, such as passwords and community names.
+        /// Without it, each one is `<REDACTED>`.
+        #[arg(long)]
+        show_secrets: bool,
         /// Per-request timeout (default: 60s).
         #[arg(long, default_value_t = 60.0, value_name = "SECS")]
         timeout: f64,

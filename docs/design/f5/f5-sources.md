@@ -65,6 +65,8 @@ password = "…"
 
 An address with a password is refused, because other users of the computer can see the command line. An estate file has no place for a password. No answer, report or message contains one.
 
+The value of a secret, such as a password or the name of an SNMP community, is `<REDACTED>` in an answer. `--show-secrets` gives the values of a file. The SDK does not give those of a device. A command that writes a configuration to load, such as `split`, `rename` or `query --write`, keeps them. The names are in `bigip_conf::hide`.
+
 The certificate and the SSH host key of a device must verify, unless `--insecure` is given.
 
 ## Answers

@@ -160,5 +160,13 @@ pub fn run_redact(
         "redacted: {} secret(s), {} PEM block(s), {} IP(s) remapped{}",
         report.redactions_count, report.pem_blocks_replaced, report.ips_remapped, map_suffix
     );
+    if !report.places_to_check.is_empty() {
+        eprintln!(
+            "Look at these objects before you share the output. They can hold a secret without a name:"
+        );
+        for place in &report.places_to_check {
+            eprintln!("  {place}");
+        }
+    }
     Ok(0)
 }
