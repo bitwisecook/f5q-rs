@@ -9,6 +9,8 @@ use std::path::Path;
 use bigip_conf::graph::export_graph;
 use tcl_cli_support::{OutputTarget, write_text_output};
 
+use super::answer::{Answer, Form, answer_each};
+
 /// Read `inputs` into one view (UCS-aware, via `load_paths`) and
 /// serialise it to `format`, optionally filtered to the subgraph reachable from
 /// `seeds`.
@@ -19,21 +21,25 @@ pub fn run_graph(
     reverse: bool,
     max_depth: Option<usize>,
     output: Option<&Path>,
-    passphrase: &crate::cli::PassphraseArgs,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = passphrase.to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let loaded =
-        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let view = super::object_view(&loaded);
-    let files = super::view_files(&loaded);
+    let form = match format {
+        "json" => Form::Json,
+        "mermaid" => Form::Text("%%"),
+        _ => Form::Text("//"),
+    };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let view = super::object_view(&configuration.loaded);
+        let files = super::view_files(&configuration.loaded);
 
-    let export = export_graph(&view, &files, format, seeds, reverse, max_depth)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let export = export_graph(&view, &files, format, seeds, reverse, max_depth)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    write_text_output(&OutputTarget::from_arg(output), &export.text)?;
-    Ok(0)
+        Ok(Answer {
+            text: export.text,
+            code: 0,
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
 }

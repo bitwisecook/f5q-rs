@@ -18,6 +18,9 @@ use serde_json::Value;
 #[cfg(feature = "cli")]
 use tcl_cli_support::{OutputTarget, write_text_output};
 
+#[cfg(feature = "cli")]
+use super::answer::{Answer, Form, answer_each};
+
 /// Closed vocabulary of object kinds `f5 explain` resolves against. Threaded
 /// through [`Model::inv`]/[`Model::get`]/[`Model::resolve`] and the
 /// `kind_hint` walker in [`run_explain`] instead of comparing `&str` values
@@ -462,6 +465,7 @@ pub fn run_explain(
     inputs: &[std::path::PathBuf],
     json: bool,
     output: Option<&Path>,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
     // `kind` is clap-validated to "virtual"/"pool"/"auto" (see `cli.rs`), so
     // the parse always succeeds for the non-"auto" case. An unparseable value
@@ -472,61 +476,55 @@ pub fn run_explain(
         kind.parse::<ExplainKind>().ok()
     };
 
-    // Resolve inputs via the UCS-aware loader, so a `.ucs` — plain or encrypted
-    // — is transparently extracted to SCF and parsed just like a `.conf`/`.scf`.
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let configs: Vec<BigipConfig> = bigip_conf::input::load_paths(&paths, &opts)
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .into_iter()
-        .map(|loaded| loaded.config)
-        .collect();
-
-    // Use the first config that resolves the target; otherwise the first.
-    let mut chosen = 0usize;
-    let mut report = compute_explain(&configs[0], target, kind_hint);
-    for (i, cfg) in configs.iter().enumerate() {
-        let r = compute_explain(cfg, target, kind_hint);
-        if r.found {
-            chosen = i;
-            report = r;
-            break;
+    let form = if json { Form::Json } else { Form::Text("#") };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let configs: Vec<_> = configuration.loaded.iter().map(|one| &one.config).collect();
+        // Use the first config that resolves the target; otherwise the first.
+        let mut chosen = 0usize;
+        let mut report = compute_explain(configs[0], target, kind_hint);
+        for (i, cfg) in configs.iter().enumerate() {
+            let r = compute_explain(cfg, target, kind_hint);
+            if r.found {
+                chosen = i;
+                report = r;
+                break;
+            }
         }
-    }
 
-    let rendered = if json {
-        let payload = ExplainJson {
-            target: report.target.clone(),
-            kind: report.kind.clone(),
-            found: report.found,
-            sections: report
-                .sections
-                .iter()
-                .map(|(h, lines)| SectionJson {
-                    heading: h,
-                    lines: lines.clone(),
-                })
-                .collect(),
+        let rendered = if json {
+            let payload = ExplainJson {
+                target: report.target.clone(),
+                kind: report.kind.clone(),
+                found: report.found,
+                sections: report
+                    .sections
+                    .iter()
+                    .map(|(h, lines)| SectionJson {
+                        heading: h,
+                        lines: lines.clone(),
+                    })
+                    .collect(),
+            };
+            format!(
+                "{}\n",
+                tcl_cli_support::ensure_ascii(&serde_json::to_string_pretty(&payload)?)
+            )
+        } else {
+            let full_path = full_path_of(&report, configs[chosen], kind_hint);
+            let mut text = format_text(&report, &full_path);
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text
         };
-        format!(
-            "{}\n",
-            tcl_cli_support::ensure_ascii(&serde_json::to_string_pretty(&payload)?)
-        )
-    } else {
-        let full_path = full_path_of(&report, &configs[chosen], kind_hint);
-        let mut text = format_text(&report, &full_path);
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text
-    };
 
-    let target_out = OutputTarget::from_arg(output);
-    write_text_output(&target_out, &rendered)?;
-    Ok(u8::from(!report.found))
+        Ok(Answer {
+            text: rendered,
+            code: u8::from(!report.found),
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
 }
 
 /// Render a string in repr form (only the simple, quote-free path

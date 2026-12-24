@@ -8,7 +8,12 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use bigip_conf::cleanup::{compute_cleanup, report_to_json};
+use bigip_conf::graph::registry_kind;
+use bigip_object::Kind;
 use tcl_cli_support::{OutputTarget, write_text_output};
+use tcl_registry::bigip::reference_edges_from;
+
+use super::answer::{Answer, Form, answer_each};
 
 /// Read `inputs` into one view (UCS-aware) and emit a cleanup script
 /// (or JSON report). `--keep` entries ending in `/` are partition prefixes;
@@ -19,18 +24,8 @@ pub fn run_cleanup(
     no_keep_common: bool,
     json: bool,
     output: Option<&Path>,
-    passphrase: &crate::cli::PassphraseArgs,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = passphrase.to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let loaded =
-        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let view = super::object_view(&loaded);
-    let files = super::view_files(&loaded);
-
     // Split --keep into exact paths and partition prefixes (trailing '/').
     let mut keep_paths: HashSet<String> = HashSet::new();
     let mut keep_partitions: Vec<String> = Vec::new();
@@ -45,17 +40,47 @@ pub fn run_cleanup(
         keep_partitions.push("/Common/".to_owned());
     }
 
-    let report = compute_cleanup(&view, &files, &keep_paths, &keep_partitions);
+    let form = if json { Form::Json } else { Form::Text("#") };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let users: Vec<_> = configuration
+            .unread
+            .iter()
+            .filter(|kind| can_use(kind))
+            .collect();
+        if !users.is_empty() {
+            anyhow::bail!(
+                "cannot tell what is unused, because these kinds were not read: {users:?}"
+            );
+        }
+        let view = super::object_view(&configuration.loaded);
+        let files = super::view_files(&configuration.loaded);
 
-    let mut rendered = if json {
-        report_to_json(&report)
-    } else {
-        report.tmsh_script.clone()
+        let report = compute_cleanup(&view, &files, &keep_paths, &keep_partitions);
+
+        let mut rendered = if json {
+            report_to_json(&report)
+        } else {
+            report.tmsh_script.clone()
+        };
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        Ok(Answer {
+            text: rendered,
+            code: 0,
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
+}
+
+/// Whether an object of this kind can use one that a cleanup deletes. A kind
+/// that the registry does not know can.
+fn can_use(kind: &str) -> bool {
+    let Some(kind) = registry_kind(&Kind::new(kind)) else {
+        return true;
     };
-    if !rendered.ends_with('\n') {
-        rendered.push('\n');
-    }
-
-    write_text_output(&OutputTarget::from_arg(output), &rendered)?;
-    Ok(0)
+    reference_edges_from(kind)
+        .flat_map(|edge| edge.to_kinds)
+        .any(|target| target.starts_with("ltm_") || target.starts_with("gtm_"))
 }

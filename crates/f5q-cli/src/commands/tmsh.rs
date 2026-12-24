@@ -10,10 +10,11 @@
 
 use std::path::Path;
 
-use bigip_conf::input::read_path;
 use bigip_conf::parser::parse_bigip_conf;
 use bigip_conf::tmsh_emit::emit_tmsh;
 use tcl_cli_support::OutputTarget;
+
+use super::answer::read_one;
 
 /// The kinds accepted by `--include`.
 const VALID_KINDS: [&str; 10] = [
@@ -35,10 +36,10 @@ pub fn run_tmsh(
     output: Option<&Path>,
     modify: bool,
     include: &[String],
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
     let path_str = path.to_string_lossy();
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let (_uri, source) = match read_path(&path_str, false, &opts) {
+    let (_uri, source) = match read_one(&path_str, sources) {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("error: {e}");

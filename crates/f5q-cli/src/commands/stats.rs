@@ -9,6 +9,8 @@ use std::path::Path;
 use bigip_conf::stats::{compute_stats, report_to_json};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
+use super::answer::{Answer, Form, answer_each};
+
 /// Read `inputs` into one view (UCS-aware) and print aggregate
 /// statistics as text or JSON.
 pub fn run_stats(
@@ -16,29 +18,28 @@ pub fn run_stats(
     top: Option<usize>,
     json: bool,
     output: Option<&Path>,
-    passphrase: &crate::cli::PassphraseArgs,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = passphrase.to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let loaded =
-        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let view = super::object_view(&loaded);
-    let files = super::view_files(&loaded);
+    let form = if json { Form::Json } else { Form::Text("#") };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let view = super::object_view(&configuration.loaded);
+        let files = super::view_files(&configuration.loaded);
 
-    let report = compute_stats(&view, &files, top.unwrap_or(10));
+        let report = compute_stats(&view, &files, top.unwrap_or(10));
 
-    let mut rendered = if json {
-        report_to_json(&report)
-    } else {
-        report.text_report.clone()
-    };
-    if !rendered.ends_with('\n') {
-        rendered.push('\n');
-    }
-
-    write_text_output(&OutputTarget::from_arg(output), &rendered)?;
-    Ok(0)
+        let mut rendered = if json {
+            report_to_json(&report)
+        } else {
+            report.text_report.clone()
+        };
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        Ok(Answer {
+            text: rendered,
+            code: 0,
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
 }

@@ -7,6 +7,7 @@
 //! kind. Every source here is read-only.
 
 pub mod auth;
+pub mod configuration;
 pub mod estate;
 pub mod input;
 pub mod live;

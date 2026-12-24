@@ -26,16 +26,27 @@ use crate::{Named, Options, Source};
 /// The start of an input that names the file of an estate.
 pub const ESTATE: &str = "estate:";
 
-/// Opens each BIG-IP of the definition, in its order.
+/// Opens each BIG-IP of the definition, in its order. `FILE#NAME` opens only
+/// the device with that name.
 ///
 /// # Errors
 /// The file cannot be read, is not a definition, or has no BIG-IP.
 pub fn open(path: &str, options: &Options) -> Result<Vec<Named>, String> {
+    let (path, only) = match path.rsplit_once('#') {
+        Some((file, name)) if !Path::new(path).exists() => (file, Some(name)),
+        _ => (path, None),
+    };
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
     let directory = Path::new(path).parent().unwrap_or(Path::new(""));
-    let members = members(&text).map_err(|error| format!("{path}: {error}"))?;
+    let mut members = members(&text).map_err(|error| format!("{path}: {error}"))?;
     if members.is_empty() {
         return Err(format!("{path}: the estate has no BIG-IP device"));
+    }
+    if let Some(only) = only {
+        members.retain(|member| member.name == only);
+        if members.is_empty() {
+            return Err(format!("{path}: the estate has no BIG-IP device {only}"));
+        }
     }
     let named = members.into_iter().map(|member| {
         let source = member

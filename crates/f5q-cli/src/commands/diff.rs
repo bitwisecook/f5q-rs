@@ -73,8 +73,10 @@ fn table_to_kind(table: &str) -> Option<&'static str> {
 }
 
 /// `kind -> {full_path: canonical-fields}`.
-fn kind_inventories(cfg: &BigipConfig) -> BTreeMap<String, BTreeMap<String, Value>> {
-    let mut inv: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
+type Inventories = BTreeMap<String, BTreeMap<String, Value>>;
+
+fn kind_inventories(cfg: &BigipConfig) -> Inventories {
+    let mut inv: Inventories = BTreeMap::new();
     // All typed kinds are always present (possibly empty).
     for kind in [
         "virtual",
@@ -148,12 +150,10 @@ pub fn run_diff(
     after_path: &Path,
     json: bool,
     output: Option<&Path>,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let before = read_config(before_path)?;
-    let after = read_config(after_path)?;
-
-    let a_inv = kind_inventories(&before);
-    let b_inv = kind_inventories(&after);
+    let a_inv = read_inventories(before_path, sources)?;
+    let b_inv = read_inventories(after_path, sources)?;
 
     let mut added: Vec<ObjectChange> = Vec::new();
     let mut removed: Vec<ObjectChange> = Vec::new();
@@ -233,18 +233,44 @@ pub fn run_diff(
     Ok(u8::from(has_changes))
 }
 
-fn read_config(path: &Path) -> anyhow::Result<BigipConfig> {
-    // Read via the UCS-aware resolver so a `.ucs` — plain or encrypted — is
-    // transparently extracted to SCF, exactly like a `.conf`/`.scf`.
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let (_uri, source) = bigip_conf::input::read_path(&path.to_string_lossy(), false, &opts)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+/// Reads the objects of a configuration.
+fn read_inventories(path: &Path, sources: &crate::cli::SourceArgs) -> anyhow::Result<Inventories> {
+    let source = super::answer::read_one_path(path, sources)?;
     // Accept tmsh-script input as well as SCF so `tmsh create/modify` headers
     // compare against the same objects, not `tmsh`-module generics.
-    Ok(parse_bigip_conf(
-        &crate::commands::scf::to_scf(&source),
-        "Common",
-    ))
+    let text = crate::commands::scf::to_scf(&source);
+    let mut inventories = kind_inventories(&parse_bigip_conf(&text, "Common"));
+    for object in inventories.values_mut().flat_map(BTreeMap::values_mut) {
+        offsets_to_text(object, &text);
+    }
+    Ok(inventories)
+}
+
+/// Puts the text in place of its position, because an object can be at another
+/// position and still be the same.
+fn offsets_to_text(value: &mut Value, text: &str) {
+    match value {
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| offsets_to_text(item, text)),
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                if name != "field_offsets" {
+                    offsets_to_text(field, text);
+                    continue;
+                }
+                let offsets = field.get_mut("m").and_then(Value::as_object_mut);
+                for offset in offsets.into_iter().flat_map(|all| all.values_mut()) {
+                    let at = |end: usize| usize::try_from(offset["t"][end].as_u64()?).ok();
+                    let found = at(0).zip(at(1)).and_then(|(from, to)| text.get(from..to));
+                    if let Some(found) = found {
+                        *offset = found.into();
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Compare the interesting fields of two objects.

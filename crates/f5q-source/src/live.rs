@@ -17,14 +17,35 @@ use bigip_control::blocking::{Adaptor, Device, Driver, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
 use bigip_control::{Call, Class, Delivery, Problem, Read, View};
-use f5q_query::projection::unstructured;
+use bigip_object::Object;
+use f5q_query::projection::{self, unstructured};
+use f5q_query::supplied::is_supplied;
 
 use crate::auth::{Credentials, ResolveOptions, resolve_credentials};
-use crate::stanza::stanzas;
+use crate::stanza::stanzas_of;
 use crate::{Options, rest, ssh};
 
 /// The limit of one REST exchange, in seconds.
 const TIMEOUT: f64 = 30.0;
+
+/// The kinds that a report or another command reads and that have no
+/// projection.
+const UNPROJECTED: [&str; 14] = [
+    "apm aaa",
+    "apm policy access-policy",
+    "apm policy policy-item",
+    "apm policy agent",
+    "apm profile access",
+    "apm profile connectivity",
+    "apm resource",
+    "auth password-policy",
+    "auth user",
+    "cm device",
+    "sys file ssl-key",
+    "sys global-settings",
+    "sys provision",
+    "sys snmp",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carrier {
@@ -207,17 +228,40 @@ impl Live {
         Ok(())
     }
 
+    /// Reads every kind that F5Q knows. A module that the device does not have
+    /// is no surprise here, so it gives no warning.
+    ///
+    /// # Errors
+    /// The device cannot be read.
+    pub fn load_configuration(&mut self) -> Result<(), String> {
+        let kinds: Vec<_> = projection::kinds().chain(UNPROJECTED).collect();
+        self.load_each(kinds)?;
+        self.absent.clear();
+        Ok(())
+    }
+
+    /// [`Self::text`] without the objects that BIG-IP supplies. A saved
+    /// configuration leaves them out too, so the two can be compared.
+    #[must_use]
+    pub fn saved_text(&self) -> String {
+        self.text_of(|object| !is_supplied(object))
+    }
+
     /// What was read, as configuration text with the version of the device.
     /// Queries read [`Self::views`]. This is for what needs a text, such as a
     /// page that shows it.
     #[must_use]
     pub fn text(&self) -> String {
+        self.text_of(|_| true)
+    }
+
+    fn text_of(&self, wanted: impl Fn(Object<'_>) -> bool) -> String {
         let mut text = String::new();
         if let Some(version) = self.version() {
             let _ = writeln!(text, "#TMSH-VERSION: {version}\n");
         }
         for view in self.read.values().flatten() {
-            text += &stanzas(view).text;
+            text += &stanzas_of(view, &wanted).text;
         }
         text
     }
@@ -433,7 +477,6 @@ fn unknown_word(problem: &Problem) -> bool {
 mod tests {
     use f5q_query::objects::Supplied;
     use f5q_query::runner::{QueryOptions, run_query};
-    use f5q_query::supplied::is_supplied;
     use serde_json::json;
 
     use super::*;
@@ -594,7 +637,7 @@ mod tests {
         let query = ".ltm.policy[] | .rules";
         assert!(unstructured(&rest).is_empty());
         let expected = answer(Err(text), query);
-        let pulled = stanzas(&rest);
+        let pulled = crate::stanza::stanzas(&rest);
         assert!(pulled.left_out.is_empty(), "{:?}", pulled.left_out);
         assert_eq!(answer(Err(&pulled.text), query), expected);
         assert_eq!(answer(Ok(rest), query), expected);

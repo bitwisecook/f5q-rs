@@ -71,6 +71,31 @@ impl PassphraseArgs {
     }
 }
 
+/// How to read the inputs of a verb that takes files, archives, devices and
+/// estates.
+#[derive(Debug, Default, Args)]
+pub struct SourceArgs {
+    #[command(flatten)]
+    pub passphrase: PassphraseArgs,
+    /// Accept a device whose certificate or host key cannot be verified.
+    #[arg(long)]
+    pub insecure: bool,
+    /// Never ask for the user name or password of a device.
+    #[arg(long = "no-prompt")]
+    pub no_prompt: bool,
+}
+
+impl SourceArgs {
+    #[must_use]
+    pub fn to_options(&self) -> f5q_source::Options {
+        f5q_source::Options {
+            insecure: self.insecure,
+            no_prompt: self.no_prompt,
+            passphrase: self.passphrase.to_options(),
+        }
+    }
+}
+
 /// F5 unit master-key (`f5mku`) source flags shared by `encrypt-secrets` /
 /// `decrypt-secrets`.
 #[derive(Debug, Default, Args)]
@@ -104,7 +129,7 @@ pub enum Command {
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
         #[command(flatten)]
-        passphrase: PassphraseArgs,
+        sources: SourceArgs,
     },
 
     /// Generate `tmsh delete` commands for unreferenced objects.
@@ -123,7 +148,7 @@ pub enum Command {
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
         #[command(flatten)]
-        passphrase: PassphraseArgs,
+        sources: SourceArgs,
     },
 
     /// List every BIG-IP object related to a given path or pattern.
@@ -167,7 +192,7 @@ pub enum Command {
         #[command(flatten)]
         format: FormatArgs,
         #[command(flatten)]
-        passphrase: PassphraseArgs,
+        sources: SourceArgs,
     },
 
     /// Convert a local UCS archive to an SCF text file.
@@ -197,6 +222,8 @@ pub enum Command {
         json: bool,
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Split an SCF into per-partition files under a directory.
@@ -206,6 +233,8 @@ pub enum Command {
         output: PathBuf,
         #[command(flatten)]
         format: FormatArgs,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Concatenate split per-partition SCFs into a single bigip.conf.
@@ -259,6 +288,8 @@ pub enum Command {
         format: String,
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Describe the resolved plan for a virtual or pool.
@@ -276,6 +307,8 @@ pub enum Command {
         json: bool,
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Emit the object reference graph as DOT, JSON, or Mermaid.
@@ -296,7 +329,7 @@ pub enum Command {
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
         #[command(flatten)]
-        passphrase: PassphraseArgs,
+        sources: SourceArgs,
     },
 
     /// Emit a tmsh script that creates every object in the input config.
@@ -313,6 +346,8 @@ pub enum Command {
         /// Restrict to objects of this kind (repeatable).
         #[arg(long = "include", value_name = "KIND")]
         include: Vec<String>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Convert between UCS / SCF / AS3 declaration formats.
@@ -335,7 +370,7 @@ pub enum Command {
         #[arg(long)]
         report: bool,
         #[command(flatten)]
-        passphrase: PassphraseArgs,
+        sources: SourceArgs,
     },
 
     /// jq-flavoured DSL for inspecting and rewriting BIG-IP configs.
@@ -489,6 +524,8 @@ pub enum Command {
         format: FormatArgs,
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Reverse a previous redact using its sidecar map file.
@@ -736,6 +773,8 @@ pub enum Command {
         /// Write report here (default: stdout).
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        sources: SourceArgs,
     },
 
     /// Inject name-resolution (and optional keylog) blocks into a PCAPNG.
@@ -931,6 +970,9 @@ pub struct IruleInputArgs {
     /// other path for a single concatenated file.
     #[arg(long, short, default_value = "-", value_name = "OUTPUT")]
     pub output: String,
+
+    #[command(flatten)]
+    pub remote: SourceArgs,
 }
 
 /// Input selection and reporting flags for iRule lint.
@@ -1075,6 +1117,8 @@ pub enum IruleCommand {
         paths: Vec<String>,
         /// Output directory (created if needed).
         output: PathBuf,
+        #[command(flatten)]
+        remote: SourceArgs,
     },
     /// Format iRule source and emit rewritten Tcl.
     #[command(visible_alias = "fmt")]

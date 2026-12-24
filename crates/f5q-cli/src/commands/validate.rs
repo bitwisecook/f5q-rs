@@ -32,35 +32,32 @@ pub fn run_validate(
     severity: Option<&str>,
     format: &str,
     output: Option<&Path>,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
     let paths: Vec<String> = inputs
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    // Load inputs via the UCS-aware loader with the default passphrase
-    // provider; on I/O error, print `error: {e}` and return 2.
-    let opts = bigip_conf::input::PassphraseOptions {
-        explicit: None,
-        env_var: bigip_conf::input::DEFAULT_PASSPHRASE_ENV.to_owned(),
-        allow_prompt: true,
-        prompt: Some(tcl_cli_support::prompt::read_ucs_passphrase),
-    };
-    let loaded = match bigip_conf::input::load_paths(&paths, &opts) {
-        Ok(l) => l,
+    let all = match f5q_source::configuration::configurations(&paths, &sources.to_options()) {
+        Ok(all) => all,
         Err(e) => {
             eprintln!("error: {e}");
             return Ok(2);
         }
     };
+    for (uri, why) in &all.faults {
+        eprintln!("warning: {uri} is not in the answer: {why}");
+    }
+    let loaded: Vec<_> = all.found.into_iter().flat_map(|one| one.loaded).collect();
 
-    let sources: Vec<(String, &str)> = loaded
+    let texts: Vec<(String, &str)> = loaded
         .iter()
         .map(|l| (l.uri.clone(), l.source.as_str()))
         .collect();
     let configs: Vec<(String, &bigip_conf::parser::BigipConfig)> =
         loaded.iter().map(|l| (l.uri.clone(), &l.config)).collect();
 
-    let mut findings = run_lint(&configs, &sources, category, severity);
+    let mut findings = run_lint(&configs, &texts, category, severity);
     label_extracted_findings(&loaded, &mut findings);
 
     let output_text = match format {

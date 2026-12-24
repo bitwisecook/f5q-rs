@@ -26,8 +26,15 @@ pub struct Stanzas {
 
 #[must_use]
 pub fn stanzas(view: &View) -> Stanzas {
+    stanzas_of(view, |_| true)
+}
+
+/// The stanzas of the objects that `wanted` accepts.
+#[must_use]
+pub fn stanzas_of(view: &View, wanted: impl Fn(Object<'_>) -> bool) -> Stanzas {
     let mut out = Stanzas::default();
-    for object in view.objects().filter(|object| object.parent().is_none()) {
+    let objects = view.objects().filter(|object| object.parent().is_none());
+    for object in objects.filter(|object| wanted(*object)) {
         out.object(object, view.schema());
     }
     out
@@ -137,6 +144,9 @@ impl Stanzas {
 /// The line of a field that the catalogue describes. `None` for a default, and
 /// for a field that a saved configuration does not have.
 fn stated(object: Object<'_>, field: &Field, value: &Value) -> Option<String> {
+    if is_state(object, &field.name) {
+        return state(&field.name, &value.to_string());
+    }
     let default = field.omitted.as_ref().map(|text| field.form.read(text));
     // The device calculates the node of a pool member from its name.
     let from_name = object.parent().is_some() && &*field.name == "node";
@@ -188,6 +198,20 @@ fn stated(object: Object<'_>, field: &Field, value: &Value) -> Option<String> {
     Some(format!("{name} {value}"))
 }
 
+/// Whether the field is the state of a node or a pool member.
+fn is_state(object: Object<'_>, field: &str) -> bool {
+    ["ltm node", "ltm pool members"].contains(&object.kind().as_str())
+        && ["session", "state"].contains(&field)
+}
+
+/// The line of a state. Only a user disables a member or forces it offline. Any
+/// other value is the default, or what the monitors found.
+fn state(field: &str, value: &str) -> Option<String> {
+    ["user-disabled", "user-down"]
+        .contains(&value)
+        .then(|| format!("{field} {value}"))
+}
+
 /// The line of a REST field that the catalogue does not describe. The error has
 /// the field if a query can name it and the text is not enough to write it.
 fn from_rest(
@@ -197,6 +221,9 @@ fn from_rest(
     depth: usize,
 ) -> Result<String, Option<String>> {
     let name = kebab(rest.strip_suffix("Reference").unwrap_or(rest));
+    if is_state(object, &name) {
+        return state(&name, text).ok_or(None);
+    }
     if let Some(block) = tmsh_text(text, depth) {
         let words: Vec<_> = block.split_whitespace().collect();
         // REST states these also for an object that does not use them.
@@ -293,6 +320,22 @@ mod tests {
             "ltm node /Common/n {\n    fqdn {\n        name www.example.net\n    }\n}\n"
         );
         assert!(read.left_out.is_empty(), "{:?}", read.left_out);
+    }
+
+    #[test]
+    fn a_member_keeps_only_the_state_that_a_user_gave_it() {
+        let member = |session, state| {
+            let item = json!({ "name": "p", "fullPath": "/Common/p", "membersReference": {
+                "isSubcollection": true, "items": [{ "name": "a:80", "partition": "Common",
+                    "fullPath": "/Common/a:80", "address": "192.0.2.1", "session": session,
+                    "state": state }] } });
+            rest("ltm pool", &item).text
+        };
+        let up = member("monitor-enabled", "up");
+        assert!(!up.contains("session") && !up.contains("state"), "{up}");
+        let down = member("user-disabled", "user-down");
+        assert!(down.contains("session user-disabled\n"), "{down}");
+        assert!(down.contains("state user-down\n"), "{down}");
     }
 
     #[test]

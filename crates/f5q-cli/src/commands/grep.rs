@@ -9,6 +9,8 @@ use std::path::Path;
 use bigip_conf::grep::{GrepArgs, GrepReport, compute_grep, report_to_json};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
+use super::answer::{Answer, Form, answer_each};
+
 /// Read `inputs` into one view (UCS-aware) and walk it from the
 /// objects matching `pattern`, emitting the text / JSON / tmsh report.
 // Args and bool flags mirror the verb's CLI options one-for-one; a struct would
@@ -27,50 +29,49 @@ pub fn run_grep(
     json: bool,
     output_format: &str,
     output: Option<&Path>,
-    passphrase: &crate::cli::PassphraseArgs,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = passphrase.to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let loaded =
-        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let view = super::object_view(&loaded);
-    let files = super::view_files(&loaded);
+    let form = if json { Form::Json } else { Form::Text("#") };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let view = super::object_view(&configuration.loaded);
+        let files = super::view_files(&configuration.loaded);
 
-    let report = compute_grep(
-        &view,
-        &files,
-        &GrepArgs {
-            pattern,
-            use_regex,
-            use_cidr,
-            use_exact: false,
-            direction,
-            max_depth,
-            max_nodes,
-            include_body,
-            recurse,
-        },
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let report = compute_grep(
+            &view,
+            &files,
+            &GrepArgs {
+                pattern,
+                use_regex,
+                use_cidr,
+                use_exact: false,
+                direction,
+                max_depth,
+                max_nodes,
+                include_body,
+                recurse,
+            },
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    let mut rendered = if json {
-        report_to_json(&report, include_body)
-    } else if output_format == "tmsh" {
-        matched_stanzas_as_tmsh(&report)
-    } else {
-        report.text_report.clone()
-    };
-    if !rendered.ends_with('\n') {
-        rendered.push('\n');
-    }
-
-    write_text_output(&OutputTarget::from_arg(output), &rendered)?;
-
-    // Exit 0 when at least one object matched, else 1 (the `grep` convention).
-    Ok(u8::from(report.seeds.is_empty()))
+        let mut rendered = if json {
+            report_to_json(&report, include_body)
+        } else if output_format == "tmsh" {
+            matched_stanzas_as_tmsh(&report)
+        } else {
+            report.text_report.clone()
+        };
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        // Exit 0 when at least one object matched, else 1 (the `grep` convention).
+        let code = u8::from(report.seeds.is_empty());
+        Ok(Answer {
+            text: rendered,
+            code,
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
 }
 
 /// Render every matched object as a one-line `tmsh create` command. Dedup is on
