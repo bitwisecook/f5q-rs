@@ -38,19 +38,10 @@ pub fn ucs(template: &Path, chain: bool) -> (UcsFixture, String) {
         directory,
     };
     let path = fixture.path.clone();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find(|candidate| {
-            candidate
-                .join("scripts/dev/generate-certificate-ucs.py")
-                .is_file()
-        })
-        .expect("repository certificate generator");
+    let generator = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../f5q-query/tests/common/generate-certificate-ucs.py");
     let mut command = Command::new("python3");
-    command
-        .arg(root.join("scripts/dev/generate-certificate-ucs.py"))
-        .arg(template)
-        .arg(&path);
+    command.arg(generator).arg(template).arg(&path);
     if chain {
         command.arg("--chain");
     }
