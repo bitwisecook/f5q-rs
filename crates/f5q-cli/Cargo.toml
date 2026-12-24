@@ -18,11 +18,11 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [dependencies]
-tcl-dialect = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
+tcl-dialect = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
 clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
 clap_complete = { version = "4", optional = true }
 anyhow = { version = "1", optional = true }
-tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
+tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c" }
 bigip-conf = { workspace = true, features = ["archive-input"] }
 bigip-archive = { workspace = true }
 bigip-object = { workspace = true, optional = true }
@@ -31,12 +31,18 @@ bigip-adaptor = { workspace = true, features = ["ssh"], optional = true }
 bigip-control = { workspace = true, features = ["ssh"], optional = true }
 bigip-control-protocol = { workspace = true, optional = true }
 f5q-query = { path = "../f5q-query", optional = true }
-tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
-tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
-tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-lsp-core = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
+tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c" }
+tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c" }
+tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-bigip-schema = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-binding = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-catalogue = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-ide-diagnostics = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-ide-format = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-model = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-source-store = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
+tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", rev = "ab37e1e750865d6677f4171ae97452ee3e84d38c", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
@@ -73,7 +79,13 @@ cli = [
     "dep:tcl-core-types",
     "dep:tcl-lexer",
     "dep:bigip-f5mku",
-    "dep:tcl-lsp-core",
+    "dep:tcl-bigip-schema",
+    "dep:tcl-binding",
+    "dep:tcl-catalogue",
+    "dep:tcl-ide-diagnostics",
+    "dep:tcl-ide-format",
+    "dep:tcl-model",
+    "dep:tcl-source-store",
     "dep:tcl-registry",
     "dep:jiff",
     "dep:rpassword",

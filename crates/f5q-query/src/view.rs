@@ -14,7 +14,7 @@ use bigip_conf::graph::{registry_kind, top};
 use bigip_conf_tree::objects::{analyse_code, read_objects};
 use bigip_conf_tree::{ltm, tmsh};
 use bigip_object::{Coverage, Input, Object, Schema, Via, View};
-use tcl_registry::bigip::{reference_edges_from, reference_targets};
+use tcl_bigip_schema::{reference_edges_from, reference_targets};
 
 use crate::facts::{kebab, native_inputs};
 use crate::projection::MODULE_NAMES;

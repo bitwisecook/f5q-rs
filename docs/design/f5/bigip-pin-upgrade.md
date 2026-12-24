@@ -1,6 +1,6 @@
 # Upgrading the BIG-IP dependency pins
 
-F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-control-rs.rev` name the tags for the port.
+F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-control-rs.rev` name the tags for the port. On the `tcl-lsp-work` branch they name commits.
 
 A release needs `bigip-control-v2` or later. With a login token, a session of `bigip-control-v1` does not give the token back, and BIG-IP refuses more logins of an account that has 100. F5Q sends the account with each REST request and gets no token, and a test checks this.
 

@@ -19,7 +19,9 @@ use std::sync::OnceLock;
 
 use bigip_conf::profile_graph::ProfileRegistry;
 use indexmap::IndexMap;
-use tcl_registry::profile_defaults::{BigipVersion, profile_field_default, profile_field_defaults};
+use tcl_bigip_schema::profile_defaults::{
+    BigipVersion, profile_field_default, profile_field_defaults,
+};
 
 use crate::builtins::{BuiltinSpec, as_str, plain};
 use crate::errors::QueryError;
@@ -27,7 +29,7 @@ use crate::value::Value;
 
 fn registry() -> &'static ProfileRegistry {
     static R: OnceLock<ProfileRegistry> = OnceLock::new();
-    R.get_or_init(ProfileRegistry::build)
+    R.get_or_init(bigip_conf_tree::registry::profiles)
 }
 
 /// Canonical traffic-order rank of a profile *type* — lowest is nearest the

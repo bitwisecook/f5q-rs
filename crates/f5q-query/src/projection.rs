@@ -2104,9 +2104,13 @@ fn build_object_ref(found: &Found, root: &Rc<Root>) -> Value {
         .and_then(|(start, end)| slot(root, scan_back_to_line_start(&root.source, start), end));
     let mut field_slots = IndexMap::new();
     let mut member_slots = Vec::new().into_iter();
-    // The slots are in the text after the header.
+    // The slots are in the text after the header. A stanza with no closing
+    // brace has none, so an edit of it fails.
     if let Some((start, end)) = found.stanza
         && let Some(stanza) = root.source.get(start..end)
+        && bigip_conf_tree::parser::block_spans(stanza)
+            .next()
+            .is_some_and(|block| block.closed)
         && let Some(open) = stanza.find('{')
     {
         let body = &stanza[open..];
@@ -2261,14 +2265,19 @@ fn iter_top_level_scalar_slots(body: &str) -> Vec<(String, usize, usize, String)
     for line in split_keep_ends(body) {
         let line_end = line_start + line.len();
         let stripped = line.trim();
+        // A brace in a comment of the stanza is text. In a nested block the
+        // comment can be Tcl, where the brace counts.
+        let is_comment = stripped.starts_with('#') && depth == target_depth;
         if !stripped.is_empty()
-            && !stripped.starts_with('#')
+            && !is_comment
             && depth == target_depth
             && let Some(parsed) = parse_scalar_slot_line(line, line_start)
         {
             out.push(parsed);
         }
-        depth = brace_depth_after_line(line, depth);
+        if !is_comment {
+            depth = brace_depth_after_line(line, depth);
+        }
         line_start = line_end;
     }
     out
