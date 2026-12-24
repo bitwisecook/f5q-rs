@@ -816,6 +816,16 @@ fn rest_names_the_kinds_that_the_device_does_not_offer() {
     for kind in ["ramcache", "wa-cache", "authn/login"] {
         assert!(!requests.iter().any(|sent| sent.contains(kind)), "{kind}");
     }
+    // While the REST service starts, a kind that each device has gives a 404 too.
+    replies["ltm/profile/tcp"] = json!("Public URI path not registered: /tm/ltm/profile/tcp");
+    let (starting, _) = strict(&replies);
+    assert_eq!(starting.code, 2, "{}", starting.stderr);
+    assert!(
+        starting.stderr.contains("cannot read ltm profile tcp"),
+        "{}",
+        starting.stderr
+    );
+    replies["ltm/profile/tcp"] = json!([]);
     // Another text with the same status proves nothing.
     replies["ltm/profile/ilx"] = json!("The request is not valid.");
     assert_eq!(strict(&replies).0.code, 2);

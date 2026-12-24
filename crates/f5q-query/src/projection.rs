@@ -1380,7 +1380,16 @@ fn spelled<T: ToString>(facts: &Facts<'_>, name: &str, parse: impl Fn(&str) -> O
     (Value::Str(shared.unwrap_or(text)), status)
 }
 
+/// Whether the source says that the object has no monitor. BIG-IP also writes this
+/// as a name in `/Common`.
+fn no_monitor(facts: &Facts<'_>) -> bool {
+    matches!(&*text(facts, "monitor").0, "none" | "/Common/none")
+}
+
 fn monitor(facts: &Facts<'_>) -> Cell {
+    if no_monitor(facts) {
+        return (string(""), FieldStatus::Unset);
+    }
     spelled(facts, "monitor", MonitorExpression::try_parse)
 }
 
@@ -1503,6 +1512,9 @@ fn pool_members(facts: &Facts<'_>) -> Cell {
 }
 
 fn member_monitor(member: &Facts<'_>) -> Cell {
+    if no_monitor(member) {
+        return (string(""), FieldStatus::Unset);
+    }
     match text(member, "monitor") {
         (text, status) if text.is_empty() => (Value::Str(text), status),
         (text, status) => (path_ref(&text, "ltm monitor"), status),

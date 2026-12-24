@@ -129,7 +129,12 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
         );
     }
     if let Some(message) = collections[path].as_str() {
-        return failure(400, message);
+        let code = if message.contains(" not registered") {
+            404
+        } else {
+            400
+        };
+        return failure(code, message);
     }
     if path == "sys/dns" {
         let reply = json!({ "kind": "tm:sys:dns:dnsstate", "nameServers": ["192.0.2.53"] });

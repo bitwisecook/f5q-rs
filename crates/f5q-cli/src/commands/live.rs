@@ -314,9 +314,11 @@ fn stops(problem: &Problem) -> bool {
 }
 
 /// Whether REST says that this version or its modules do not have the kind. Each
-/// role gets the same text.
+/// role gets the same text. A REST service that still starts also answers 404, and
+/// its class is `Unavailable`.
 fn not_offered(problem: &Problem) -> bool {
-    problem.code == "bigip.rest.no-kind" || problem.native.status == Some(404)
+    problem.code == "bigip.rest.no-kind"
+        || (problem.class == Class::NotFound && problem.native.status == Some(404))
 }
 
 /// Whether the device does not know the word of the kind. This version or its
@@ -446,6 +448,26 @@ mod tests {
         );
         let unnamed = node(json!({ "addressFamily": "ipv4" }));
         assert_eq!(answer(Ok(unnamed), query), json!([["", "default"]]));
+    }
+
+    #[test]
+    fn an_object_with_no_monitor_has_an_empty_one() {
+        let query = r#".ltm.node[] | [.monitor, field_state(., "monitor")]"#;
+        let expected = json!([["", "unset"]]);
+        for name in ["none", "/Common/none"] {
+            let text = format!("ltm node /Common/n {{\n address 192.0.2.1\n monitor {name}\n}}\n");
+            assert_eq!(answer(Err(&text), query), expected, "{name}");
+            let item = json!({ "name": "n", "fullPath": "/Common/n", "monitor": name });
+            let rest = canned::rest("ltm node", &item);
+            assert_eq!(answer(Ok(rest), query), expected, "{name}");
+        }
+        let tmsh = "ltm node Common/n {\n address 192.0.2.1\n monitor Common/none\n}\n";
+        let tmsh = canned::tmsh("ltm node", tmsh);
+        assert_eq!(answer(Ok(tmsh), query), expected);
+        let pool = "ltm pool /Common/p {\n members {\n /Common/n:80 {\n address 192.0.2.1\n \
+             monitor /Common/none\n }\n }\n monitor /Common/none\n}\n";
+        let query = ".ltm.pool[] | [.monitor, .members[].monitor]";
+        assert_eq!(answer(Err(pool), query), json!([["", ""]]));
     }
 
     #[test]

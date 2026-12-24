@@ -94,7 +94,7 @@ A kind without a name, such as `sys dns`, has one object with an empty name.
 F5Q separates two cases and names every kind of each in a warning:
 
 - **The device does not have the kind**, because of its version or its modules. REST answers 404, or 400 with `Found unexpected URI` or `must be licensed/provisioned`. tmsh does not know the word: `"mssql" unexpected argument`. The answer is complete, with exit 0, also with `--strict`.
-- **The kind was not read**, for example because of a server error or the role of the user. If the query names the kind, it ends with exit 2. If a walk of the links can end there, as for `refs(.)` or `.ltm.rule[].refs`, or if it is one member of a family such as `ltm persistence`, the query gives what it has. The warning then says that objects or links can be missing. With `--strict`, such a query ends with exit 2.
+- **The kind was not read**, for example because of a server error, a REST service that still starts, or the role of the user. If the query names the kind, it ends with exit 2. If a walk of the links can end there, as for `refs(.)` or `.ltm.rule[].refs`, or if it is one member of a family such as `ltm persistence`, the query gives what it has. The warning then says that objects or links can be missing. With `--strict`, such a query ends with exit 2.
 
 A device also gives `unexpected argument` for a kind that the role of the user cannot see. F5Q then reads the role. For an administrator of all partitions, the device does not have the kind. For any other user, and for one that a remote server authenticates, the kind counts as not read.
 
