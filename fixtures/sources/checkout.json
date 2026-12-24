@@ -80,7 +80,7 @@
    "addressStatus": "yes",
    "autoLasthop": "default",
    "ipProtocol": "tcp",
-   "mask": "255.255.255.255",
+   "mask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
    "translateAddress": "enabled",
    "destination": "/Shop/2001:db8::20%5.443",
    "disabled": true,

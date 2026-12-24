@@ -1509,22 +1509,10 @@ fn member_monitor(member: &Facts<'_>) -> Cell {
     }
 }
 
-/// The name that a node looks up. REST gives the settings of the lookup also for
-/// a node without one.
+/// The name that a node looks up.
 fn fqdn(facts: &Facts<'_>) -> Cell {
-    let fact = facts.field("fqdn");
-    match &fact.content {
-        Content::Block(block) => {
-            let name = text(&facts.entry("", block), "name").0;
-            let status = if name.is_empty() {
-                FieldStatus::Unset
-            } else {
-                fact.status
-            };
-            (Value::Str(name), status)
-        }
-        _ => (string(""), fact.status),
-    }
+    let (name, status) = text(facts, "fqdn.name");
+    (Value::Str(name), status)
 }
 
 fn profile_type(facts: &Facts<'_>) -> Cell {

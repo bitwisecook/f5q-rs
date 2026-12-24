@@ -28,6 +28,7 @@ const CHECKOUT: &str = include_str!("../../../fixtures/sources/checkout.conf");
 const CHECKOUT_REST: &str = include_str!("../../../fixtures/sources/checkout.json");
 const TMSH_VIRTUAL: &str = include_str!("../../../fixtures/sources/tmsh-list-virtual.txt");
 const USER: &str = "reader";
+const MASK_V6: &str = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
 const PASSWORD: &str = "fixture";
 /// The passphrase of `sample-encrypted.ucs`.
 const PASSPHRASE: &str = "correct horse battery staple";
@@ -253,7 +254,9 @@ fn tmsh_list(command: &str) -> Result<String, String> {
             "01020036:3: The requested object ({path}) was not found."
         ));
     }
-    Ok(found)
+    // Unlike a saved configuration, `list` always states the mask.
+    let source = "    source ::%5/0\n";
+    Ok(found.replace(source, &format!("    mask {MASK_V6}\n{source}")))
 }
 
 // Archive
@@ -267,9 +270,13 @@ fn scf_ucs_and_qkview_answer_every_query_alike() {
     let qkview = scratch.write("bigip.qkview", &checkout_qkview());
     let expected = answers(&scf, b"");
     check_golden("text.json", &expected);
+    // A saved configuration leaves out the mask of an IPv6 virtual server. A
+    // QKView can leave out more, so a value that it does not have is not known.
+    let mask = format!(r#""mask":"{MASK_V6}""#);
+    let unknown = expected.to_string().replace(&mask, r#""mask":"""#);
+    assert_eq!(answers(&qkview, b"").to_string(), unknown);
     for (input, stdin) in [
         (ucs.as_str(), &b""[..]),
-        (&qkview, b""),
         ("-", CHECKOUT.as_bytes()),
         ("-", &archive),
     ] {
@@ -593,8 +600,8 @@ fn fields(input: &str, query: &str) -> BTreeMap<String, BTreeMap<String, (Value,
 }
 
 /// An archive, REST and tmsh give the same fields. REST can also state a value
-/// that the catalogue does not know as the default, and the archive then says
-/// that the field is absent.
+/// that the catalogue does not know as the default, and the archive then has no
+/// value.
 #[test]
 fn an_archive_and_a_device_give_the_same_projection() {
     let https = https::Endpoint::start(CHECKOUT_REST);
@@ -625,7 +632,7 @@ fn an_archive_and_a_device_give_the_same_projection() {
                     continue;
                 }
                 let (rest_value, rest_state) = &found[name];
-                if state == "absent" && rest_state == "stated" {
+                if ["absent", "unset"].contains(&&**state) && rest_state == "stated" {
                     only_rest.insert(format!("{query} {name} {rest_value}"));
                     continue;
                 }
@@ -644,11 +651,7 @@ fn an_archive_and_a_device_give_the_same_projection() {
     }
     assert_eq!(
         Vec::from_iter(only_rest),
-        [
-            r#".ltm.virtual[] auto-lasthop "default""#,
-            r#".ltm.virtual[] mask "255.255.255.255""#,
-            r#".ltm.virtual[] translate-address "enabled""#,
-        ]
+        [r#".ltm.virtual[] translate-address "enabled""#,]
     );
 }
 

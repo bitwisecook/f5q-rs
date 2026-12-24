@@ -167,6 +167,7 @@ impl Live {
         if members.is_empty() {
             self.absent.push(kind.to_owned());
         }
+        let is_family = members.len() > 1;
         for one in members {
             match self.device.load(&Call::new(), Read::kind(&one)) {
                 Ok(view) => {
@@ -177,6 +178,11 @@ impl Live {
                 }
                 Err(error) => {
                     let problem = error.problem();
+                    // Records of the running system, such as the entries of a
+                    // cache, are not configuration.
+                    if is_family && problem.code == "bigip.load.runtime" {
+                        continue;
+                    }
                     let text = || format!("{}: {one}: {problem}", self.name);
                     if stops(problem) {
                         return Err(text());
@@ -274,14 +280,6 @@ fn is_administrator(access: &Result<Access, Problem>) -> bool {
     })
 }
 
-/// Kinds of the catalogue with records of the running system, such as the
-/// entries of a cache, and no configuration. tmsh cannot list them.
-const RUNTIME: [&str; 3] = [
-    "ltm persistence persist-records",
-    "ltm profile ramcache",
-    "ltm profile wa-cache",
-];
-
 /// The kinds of the catalogue in a projected kind: the kind itself, or each
 /// kind that is one word longer.
 fn members(kind: &str) -> Vec<String> {
@@ -291,7 +289,6 @@ fn members(kind: &str) -> Vec<String> {
         return vec![kind.to_owned()];
     }
     kinds()
-        .filter(|known| !RUNTIME.contains(known))
         .filter(|known| {
             known
                 .strip_prefix(kind)
@@ -319,15 +316,7 @@ fn stops(problem: &Problem) -> bool {
 /// Whether REST says that this version or its modules do not have the kind. Each
 /// role gets the same text.
 fn not_offered(problem: &Problem) -> bool {
-    let text = problem.native.text.as_deref().unwrap_or_default();
-    match problem.native.status {
-        Some(404) => true,
-        Some(400) => {
-            text.starts_with("Found unexpected URI tmapi_mapper/")
-                || text.contains("must be licensed/provisioned for the URI")
-        }
-        _ => false,
-    }
+    problem.code == "bigip.rest.no-kind" || problem.native.status == Some(404)
 }
 
 /// Whether the device does not know the word of the kind. This version or its
@@ -429,10 +418,13 @@ mod tests {
             states(rest(), "pool", &fields),
             json!([["stated", "default", "unset", "default"]])
         );
-        // The catalogue has no default for this one, because it depends on the
-        // address.
+        // The default of a mask depends on the address, and the catalogue does
+        // not have the other field.
         let web = "ltm virtual /Common/v { }\n";
-        assert_eq!(states(Err(web), "virtual", &["mask"]), json!([["absent"]]));
+        assert_eq!(
+            states(Err(web), "virtual", &["mask", "clone-pools"]),
+            json!([["unset", "absent"]])
+        );
         let item = json!({
             "name": "v", "fullPath": "/Common/v", "mask": "255.255.255.255",
         });
@@ -453,7 +445,7 @@ mod tests {
             json!([["www.example.net", "stated"]])
         );
         let unnamed = node(json!({ "addressFamily": "ipv4" }));
-        assert_eq!(answer(Ok(unnamed), query), json!([["", "unset"]]));
+        assert_eq!(answer(Ok(unnamed), query), json!([["", "default"]]));
     }
 
     #[test]

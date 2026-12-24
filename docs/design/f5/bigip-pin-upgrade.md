@@ -2,24 +2,24 @@
 
 F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-control-rs.rev` name the tags for the port.
 
-**Do not release F5Q with `bigip-control-v1`.** With a login token, a session of that SDK does not give the token back. BIG-IP keeps it for 20 minutes, and refuses more logins of an account that has 100. F5Q sends the account with each REST request and gets no token, and a test checks this. The fix comes with the next tag of bigip-control-rs.
+A release needs `bigip-control-v2` or later. With a login token, a session of `bigip-control-v1` does not give the token back, and BIG-IP refuses more logins of an account that has 100. F5Q sends the account with each REST request and gets no token, and a test checks this.
 
-## State on 2026-12-23
+## State on 2026-12-24
 
 | Repository | The pins on main give | The port was built with | Tag to pin |
 | --- | --- | --- | --- |
 | bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-conf-rs |
-| bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `4c4bcf3` | `bigip-shared-object-v4`, through bigip-conf-rs |
-| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `0bb5ac3` | `bigip-shared-object-v4` |
-| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `28838df3` | `bigip-control-v1` |
+| bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `cbbff0a` | `bigip-shared-object-v5`, through bigip-conf-rs |
+| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `8432ffb` | `bigip-shared-object-v5` |
+| bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `443981d4` | `bigip-control-v2` |
 
-`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. `bigip-control-v1` still names `bigip-shared-object-v3` of the tree, and builds with the newer one.
+`bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. `bigip-control-v2` names the same ones.
 
 ## Order
 
-1. **bigip-conf-rs.** Done: `bigip-shared-object-v4` is `0bb5ac3`.
-2. **bigip-control-rs.** Done: `bigip-control-v1` is `28838df3`.
-3. **f5q-rs.** Run the checks below from clean siblings, and merge the port. Move to the next tag of bigip-control-rs before a release.
+1. **bigip-conf-rs.** Done: `bigip-shared-object-v5` is `8432ffb`.
+2. **bigip-control-rs.** Done: `bigip-control-v2` is `443981d4`.
+3. **f5q-rs.** Run the checks below from clean siblings, and merge the port.
 4. **bigip-report.** Move its F5Q pin last. It builds F5Q for WebAssembly, so check that target too.
 
 ## What changed for a user
@@ -29,6 +29,8 @@ F5Q is ported to the current BIG-IP libraries. `bigip-conf-rs.rev` and `bigip-co
 - **`fetch`.** `auto` tries SSH only if the REST port does not answer. The SSH transport deletes its files from the device.
 - **`push`.** A live write is still refused with the same message, now before it connects. A write needs a transaction with a journal, and a raw payload does not give one.
 - **Defaults and absent fields.** Both read as an empty value, as before. The new function `field_state` tells them apart, and `provenance` gives the source, archive file and revision. See [What each source gives a query](f5-query-sources.md).
+- **Mask of an IPv6 virtual server.** A saved configuration leaves it out, and a query gives the value that BIG-IP uses. A QKView can leave out more, so the mask is empty there.
+- **`auto-lasthop`.** The value `default` is the default, so it is empty.
 - **Quoted values.** A query gives a value without its quotes and backslashes. Before, a description kept its backslashes, and the subject of a certificate kept its quotes. An edit writes them again.
 - **Text of a monitor.** BIG-IP keeps each backslash in `send`, `recv` and `recv-disable`, so a query gives them and an edit and `pull` write them as they are. A double quote in a new value needs a backslash before it.
 - **Repeated definitions.** Two stanzas of one object are merged as BIG-IP does it, so a later value wins. An edit of such an object is refused.

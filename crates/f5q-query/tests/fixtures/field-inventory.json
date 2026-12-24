@@ -1123,6 +1123,7 @@
           "full-path": "/Shop/checkout_v6",
           "destination": "/Shop/2001:db8::20%5.443",
           "pool": "/Shop/gone",
+          "mask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
           "source": "::%5/0",
           "ip-protocol": "tcp",
           "state": "disabled",

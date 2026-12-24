@@ -83,7 +83,7 @@
           "snatpool": "",
           "source-address-translation": "",
           "description": "",
-          "mask": "",
+          "mask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
           "source": "::%5/0",
           "ip-protocol": "tcp",
           "connection-limit": "",

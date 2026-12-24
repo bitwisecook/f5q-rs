@@ -7,7 +7,7 @@ The adaptor of the control SDK reads every source into a view, and the projectio
 | Source | Command | Reaches a query? | Evidence |
 | --- | --- | --- | --- |
 | SCF or `bigip.conf`, file or stdin | `query` | Yes | `text.json` |
-| UCS or QKView, file or stdin | `query` | Yes, with the same answers as the SCF | `text.json`, `an_archive_and_a_device_give_the_same_projection` |
+| UCS or QKView, file or stdin | `query` | Yes, with the same answers as the SCF. A QKView does not give the mask of an IPv6 virtual server | `text.json`, `an_archive_and_a_device_give_the_same_projection` |
 | Encrypted UCS | `query` with `F5_UCS_PASSPHRASE` | Yes | `an_encrypted_ucs_answers_like_the_plain_one` |
 | Device over REST | `query` with `rest://HOST` | Yes. See [Devices](#devices). | `device.json` |
 | Device over tmsh and SSH | `query` with `tmsh://HOST` | Yes. See [Devices](#devices). | `device.json` |
@@ -56,9 +56,7 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 | `absent` | The source does not state the field, and the catalogue does not describe it. |
 | `unstructured` | REST gave the field, and the view has its words but not their structure. F5Q also warns about it. |
 
-`an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in three fields, because it states a value that the catalogue does not know as the default. The archive then gives `absent`, and REST gives `stated`:
-
-`ltm virtual auto-lasthop`, `ltm virtual mask` and `ltm virtual translate-address`.
+`an_archive_and_a_device_give_the_same_projection` compares the value and the state of each field of the virtual servers, pools, members, nodes, iRules and monitors of one configuration. A UCS and tmsh give the same for all of them. REST differs in `ltm virtual translate-address`. BIG-IP takes its value from the destination, so the catalogue has no default. If the archive leaves it out, the state is `unset`, and REST gives `stated`.
 
 `tmsh-read` also separates its states. It gives `present`, `unknown` or an error, with a revision hash. `unknown` means that the answer does not prove the value. A field that `tmsh-read` cannot read, such as the description of a pool, is an error with exit 2. An object that is not there is an error with exit 2.
 
@@ -100,7 +98,7 @@ F5Q separates two cases and names every kind of each in a warning:
 
 A device also gives `unexpected argument` for a kind that the role of the user cannot see. F5Q then reads the role. For an administrator of all partitions, the device does not have the kind. For any other user, and for one that a remote server authenticates, the kind counts as not read.
 
-F5Q does not ask for `ltm persistence persist-records`, `ltm profile ramcache` and `ltm profile wa-cache`. They hold records of the running system and no configuration.
+A query of a family, such as `.ltm.profile[]`, leaves out `ltm persistence persist-records`, `ltm profile ramcache` and `ltm profile wa-cache`. The SDK refuses them before a request, because they hold records of the running system and no configuration.
 
 A script that depends on a complete answer needs `--strict`. A login that fails, or a device that stops answering, ends every query.
 

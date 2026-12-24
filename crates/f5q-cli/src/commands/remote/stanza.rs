@@ -7,7 +7,7 @@
 //! state them, so a value that equals the catalogue default is left out here
 //! too. Only `pull` writes this text. A query reads the fields of the view.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use bigip_conf_tree::objects::{keeps_backslashes, quote, quote_field};
@@ -58,10 +58,19 @@ impl Stanzas {
         };
         let pad = "    ".repeat(depth);
         let known = schema.get(object.kind());
-        // The adaptor reads `source-address-translation` as `snat` too.
-        let read_twice = |name: &str| name == "snat" && object.kind().as_str() == "ltm virtual";
+        let translation = ["source-address-translation", "sourceAddressTranslation"]
+            .iter()
+            .any(|name| observation.fields.contains_key(*name));
+        // The adaptor reads `source-address-translation` as `snat` and `snatpool`
+        // too. The partition is in the name, and text has no such setting.
+        let not_text = |name: &str| match name {
+            "snat" => object.kind().as_str() == "ltm virtual",
+            "snatpool" => translation,
+            _ => name == "tm-partition",
+        };
+        let mut blocks: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         let fields = observation.fields.iter();
-        for (name, state) in fields.filter(|(name, _)| !read_twice(name)) {
+        for (name, state) in fields.filter(|(name, _)| !not_text(name)) {
             let field = known.and_then(|kind| kind.get(name));
             let from_rest_source = &*observation.provenance.source == "rest";
             let line = match (state, field) {
@@ -83,9 +92,25 @@ impl Stanzas {
                 }
                 _ => None,
             };
-            if let Some(line) = line {
-                let _ = writeln!(self.text, "{pad}{line}");
+            // The catalogue gives a setting in a block as `block.setting`.
+            let block = field.and_then(|field| field.tmsh.split_once('.'));
+            match (line, block) {
+                (Some(line), Some((block, _))) => {
+                    let line = line[block.len() + 1..].to_owned();
+                    blocks.entry(block).or_default().push(line);
+                }
+                (Some(line), None) => {
+                    let _ = writeln!(self.text, "{pad}{line}");
+                }
+                (None, _) => {}
             }
+        }
+        for (block, lines) in blocks {
+            let _ = writeln!(self.text, "{pad}{block} {{");
+            for line in lines {
+                let _ = writeln!(self.text, "{pad}    {line}");
+            }
+            let _ = writeln!(self.text, "{pad}}}");
         }
         let parts = known.into_iter().flat_map(|kind| &kind.fields);
         for field in parts {
@@ -232,6 +257,7 @@ mod tests {
             "ltm virtual /Shop/web {\n    \
                  destination /Shop/192.0.2.1:0\n    \
                  persist {\n        /Common/cookie {\n            default yes\n        }\n    }\n    \
+                 source 0.0.0.0/0\n    \
                  source-address-translation {\n        pool /Common/out\n        type snat\n    }\n\
              }\n"
         );

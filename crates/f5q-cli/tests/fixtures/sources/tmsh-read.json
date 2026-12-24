@@ -30,7 +30,7 @@
     ],
     "observed": {
       "state": "present",
-      "revision": "tmsh:65a3433c679e49ecc059c2cf499613085f8152463f76269e66ec6d50bd54929d",
+      "revision": "tmsh:7726893516648bb3f983c411bfa708a16c169bef2a8ebf7b71334bac3b532b2f",
       "owner": null,
       "value": {
         "destination": "/Shop/[2001:db8::20%5]:443",
