@@ -63,12 +63,17 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 ## Devices
 
 ```sh
-export F5_PASSWORD
+# Type the password. The command line does not show it.
+read -rs F5_PASSWORD && export F5_PASSWORD
+
+# Read the virtual servers and the pools over iControl REST.
 f5 query '.ltm.virtual[] | tsv(.name, .pool.name)' rest://admin@bigip.example
+
+# Read the pool members with tmsh, over SSH.
 f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 ```
 
-`F5_USER` and `F5_PASSWORD` work as they do for `fetch`. An address with a password is refused, because other users of the computer can see the command line. REST checks the certificate of the device unless `--insecure` is given. `fetch`, `pull` and `profile` do not check it by default. The SSH user must be able to run `tmsh`.
+[How the F5 tools name and open their sources](f5-sources.md) describes estates and credentials. `F5_USER` and `F5_PASSWORD` work as they do for `fetch`. An address with a password is refused, because other users of the computer can see the command line. REST checks the certificate of the device unless `--insecure` is given. `fetch`, `pull` and `profile` do not check it by default. The SSH user must be able to run `tmsh`.
 
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.

@@ -118,6 +118,7 @@ collection — wrap it: `[.ltm.virtual[].name] | sort`.
 ## Variables and let-bindings {#variables-and-let-bindings}
 
 ```
+# Give each virtual server the name $vs. The name is still there after the query goes to the members.
 .ltm.virtual[] as $vs | $vs.pool.members[] | $vs.name + " -> " + .name
 ```
 
@@ -129,6 +130,7 @@ collection — wrap it: `[.ltm.virtual[].name] | sort`.
 ## Object construction {#object-construction}
 
 ```
+# Make an object with three fields of each virtual server.
 .ltm.virtual[] | { name, pool, destination }
 ```
 
@@ -140,6 +142,7 @@ collection — wrap it: `[.ltm.virtual[].name] | sort`.
 ## Control flow {#control-flow}
 
 ```
+# Put each virtual server in one of three groups, by its pool.
 .ltm.virtual[] |
   if .pool == "" then "no pool"
   elif .pool | startswith("/Common/") then "common"
@@ -302,6 +305,8 @@ external sources that bind into the DSL as named roots:
 CLI form for binding to a named root:
 
 ```
+# Read a configuration and a JSON file, and give each a name.
+# The query shows the connections that belong to a virtual server.
 f5 query --name dc1=dc1-bigip.conf --name pcap=net-pcap.json \
   '$dc1.ltm.virtual[] | $pcap.connections[. == .name]' \
   bigip.conf
@@ -573,6 +578,7 @@ http {
 ```
 
 ```sh
+# Start nginx in the background with this configuration.
 nginx -p /tmp/ -c /tmp/nginx.conf &
 # Stop with: nginx -p /tmp/ -c /tmp/nginx.conf -s stop
 ```
@@ -585,6 +591,7 @@ For the cert-audit recipes you need PEM / PFX certs on disk that
 **Self-signed RSA cert with SANs (OpenSSL):**
 
 ```sh
+# Make an RSA key and a certificate for one year. The certificate signs itself, so use it only for tests.
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout server.key \
   -out server.crt \
@@ -596,6 +603,7 @@ openssl req -x509 -newkey rsa:2048 -nodes \
 **Self-signed ECDSA cert (smaller key, modern curve):**
 
 ```sh
+# Make an elliptic-curve key and a certificate for one year.
 openssl req -x509 -newkey ec:<(openssl ecparam -name prime256v1) -nodes \
   -keyout server.key -out server.crt \
   -days 365 -subj "/CN=test.local"
@@ -604,6 +612,7 @@ openssl req -x509 -newkey ec:<(openssl ecparam -name prime256v1) -nodes \
 **Bundle a cert + key as PKCS#12 (for `cert_load("bundle.pfx", "pw")`):**
 
 ```sh
+# Put the key and the certificate in one file. The file has a passphrase.
 openssl pkcs12 -export \
   -inkey server.key -in server.crt \
   -out bundle.pfx -passout pass:trustno1
@@ -612,6 +621,7 @@ openssl pkcs12 -export \
 **Chain PEM (leaf + intermediate + root, in that order):**
 
 ```sh
+# Put the certificate first, and then the certificates that sign it.
 cat server.crt intermediate.crt root.crt > chain.pem
 # cert_load("chain.pem") returns [leaf, intermediate, root]
 ```
@@ -619,6 +629,7 @@ cat server.crt intermediate.crt root.crt > chain.pem
 **Inspect a cert from the shell (matches the `f5 query` shape):**
 
 ```sh
+# Show the names, the dates and the fingerprint of the certificate.
 openssl x509 -in server.crt -noout -subject -issuer -dates -fingerprint -sha256
 ```
 

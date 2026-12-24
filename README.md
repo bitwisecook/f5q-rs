@@ -16,6 +16,7 @@ verifies it against the release's `SHA256SUMS` (and its Cosign bundle when
 `cosign` is installed), and installs it as `f5`:
 
 ```sh
+# Download the newest release and install it. The script asks before each step.
 curl -fsSL https://github.com/bitwisecook/f5q-rs/releases/latest/download/install.sh | sh
 ```
 
@@ -33,7 +34,13 @@ Install it on your PATH as `f5-query` (or `f5-query.exe` on Windows). You can
 also install it as `f5` for the short invocations used in the manual.
 
 ```sh
-f5-query query '.ltm.pool | keys' bigip.conf
+# Show the path of every pool in a saved configuration.
+f5-query query --raw '.ltm.pool[]."full-path"' bigip.conf
+
+# Do the same on a device. F5Q asks for the password, and it only reads.
+f5-query query --raw '.ltm.pool[]."full-path"' bigip://admin@192.0.2.1
+
+# Find problems in an iRule. The file does not change.
 f5-query irule lint example.irule
 ```
 
@@ -44,8 +51,13 @@ Use Git with SHA-256 repository support and the Rust toolchain selected by
 two `.rev` files in sibling directories.
 
 ```sh
+# Get the BIG-IP libraries. The script puts them beside this directory.
 bash scripts/dev/sync-bigip-dependencies.sh
+
+# Build the command. The result is target/release/f5-query.
 cargo build --locked --release -p f5q-cli
+
+# Run the tests. They use a simulated device, so they need no BIG-IP.
 cargo test --locked --workspace --all-features
 ```
 

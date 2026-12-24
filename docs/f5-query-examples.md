@@ -10,13 +10,14 @@ them from that directory.  JSON blocks are re-wrapped for width.
 - `apm.conf` — one access policy, its policy items, and the access
   profile `vpn_vs` attaches.
 
-The doc is in three layers:
+The document has four parts:
 
 1. **LTM** — single-config queries on `ltm.conf`.
 2. **GTM** — `gtm.conf` alone, then **GTM + LTM together** using
    `$ltm` / `$gtm` variables (separate documents, addressed by name).
-3. **APM + LTM** — APM stanzas have no typed projection, so they are
-   reached by the source-level rewrite engine rather than by path.
+3. **APM + LTM** — access profiles and policies, and the virtual servers
+   that use them.
+4. **Live devices and estates** — the same queries on a BIG-IP.
 
 ---
 
@@ -25,6 +26,8 @@ The doc is in three layers:
 ## L1. List every virtual server
 
 ```
+# Show the name of each virtual server in the file.
+# Each name is on a line of its own.
 $ f5 query --raw '.ltm.virtual[].name' ltm.conf
 ```
 
@@ -42,6 +45,8 @@ vpn_vs
 ## L2. VS + destination + pool (one row per VS)
 
 ```
+# Show one line for each virtual server: its name, its destination and its pool.
+# The last column is empty if the virtual server has no pool.
 $ f5 query --raw '.ltm.virtual[] | tsv(.name, .destination, .pool)' ltm.conf
 ```
 
@@ -63,6 +68,8 @@ Stream broadcast: when one argument to `tsv()` is a stream, scalars are
 replicated for each element.
 
 ```
+# Keep only the virtual servers that have a pool.
+# Then follow the link to the pool, and show one line for each member.
 $ f5 query --raw '.ltm.virtual[]
                   | select(.pool != "")
                   | tsv(.name, .destination, .pool,
@@ -85,6 +92,8 @@ vpn_vs           /Common/10.0.0.30:443      /Common/api_pool     10.0.2.21      
 ## L4. Same join as JSON, via let-binding (`as $vs`)
 
 ```
+# Give each virtual server the name $vs, and then go to the members of its pool.
+# Each result has values of the virtual server and of the member.
 $ f5 query '.ltm.virtual[] | select(.pool != "") as $vs
             | .pool.members[]
             | {vs: $vs.name, dest: $vs.destination, pool: $vs.pool,
@@ -115,6 +124,7 @@ Field-name shorthand is sugar: `{ name, destination, pool }` means
 ## L5. VSes listening on port 443
 
 ```
+# Show the virtual servers that clients reach on port 443.
 $ f5 query --raw '.ltm.virtual[] | select(port(.destination) == 443) | .name' ltm.conf
 ```
 
@@ -127,6 +137,8 @@ vpn_vs
 ## L6. VSes whose destination lies in a CIDR
 
 ```
+# Show the virtual servers with an address in one network.
+# The query compares addresses, not text.
 $ f5 query --raw '.ltm.virtual[] | select(in_cidr(.destination, "192.168.0.0/16")) | tsv(.name, .destination)' ltm.conf
 ```
 
@@ -137,6 +149,7 @@ legacy_vs   /Common/192.168.50.100:80
 ## L7. Regex subscript — VSes whose path matches a pattern
 
 ```
+# Show the virtual servers with a path that starts with /Common/web.
 $ f5 query --raw '.ltm.virtual["~^/Common/web"] | .name' ltm.conf
 ```
 
@@ -151,6 +164,7 @@ full path.
 ## L8. VSes with a specific iRule attached
 
 ```
+# Show the virtual servers that use one iRule.
 $ f5 query --raw '.ltm.virtual[] | select(contains(.rules, "/Common/log_rule")) | .name' ltm.conf
 ```
 
@@ -166,6 +180,8 @@ with `startswith` instead (see LA1).
 ## L9. Orphan pools (zero references)
 
 ```
+# Show the pools that no other object uses.
+# A pool that only an iRule names is in use, so it is not in this list.
 $ f5 query --raw '.ltm.pool[] | select(referenced_by(.) | count == 0) | .name' ltm.conf
 ```
 
@@ -176,6 +192,8 @@ unused_pool
 ## L10. What references a pool?
 
 ```
+# Show each object that uses one pool.
+# The list includes the iRules that name the pool in their code.
 $ f5 query --raw 'references_to("/Common/web_pool")' ltm.conf
 ```
 
@@ -191,6 +209,8 @@ References inside an iRule body count: `api_router_rule` falls back to
 ## L11. Count VSes
 
 ```
+# Count the virtual servers.
+# The brackets collect them in one list, because count needs a list.
 $ f5 query '[.ltm.virtual[]] | count' ltm.conf
 ```
 
@@ -203,6 +223,8 @@ $ f5 query '[.ltm.virtual[]] | count' ltm.conf
 ## L12. Distinct pools attached to a VS, sorted
 
 ```
+# Show each pool that a virtual server uses.
+# A pool that many virtual servers use is in the list one time.
 $ f5 query '[.ltm.virtual[].pool | select(. != "")] | unique' ltm.conf
 ```
 
@@ -217,6 +239,7 @@ $ f5 query '[.ltm.virtual[].pool | select(. != "")] | unique' ltm.conf
 ## L13. Pool sizes as JSON
 
 ```
+# Show the name of each pool and the number of its members.
 $ f5 query '.ltm.pool[] | {name, member_count: ([.members[]] | count)}' ltm.conf
 ```
 
@@ -240,6 +263,8 @@ preview. Pass `--write` to print the rewritten SCF to stdout, or
 ## L14. Change a VS port
 
 ```
+# Change the port of one virtual server to 8080.
+# This command shows the difference only. It does not change the file.
 $ f5 query '.ltm.virtual["/Common/web_vs"].destination |= with_port(., 8080)' ltm.conf
 ```
 
@@ -263,6 +288,8 @@ and stores the result back.
 ## L15. Attach an iRule to every pool-backed VS missing it
 
 ```
+# Find the virtual servers that have a pool and do not have the iRule.
+# Add the iRule to each of them. This command shows the difference only.
 $ f5 query '.ltm.virtual[]
             | select(.pool != "" and not contains(.rules, "/Common/log_rule"))
             | .rules += "/Common/log_rule"' ltm.conf
@@ -302,6 +329,9 @@ $ f5 query '.ltm.virtual[]
 `;` separates pipelines that share the same root.
 
 ```
+# Move one network to a new network, in three steps.
+# The first step changes the virtual servers. The second step changes the nodes.
+# The third step changes the pool members. The host part of each address stays the same.
 $ f5 query '
     .ltm.virtual[]
       | select(in_cidr(.destination, "192.168.0.0/16"))
@@ -352,6 +382,8 @@ Host bits and ports preserved by `ip(net, .)`.
 ## L17. Rename — three equivalent forms
 
 ```
+# Give one pool a new name, and change each object that uses the pool.
+# These three commands do the same work. Use the one that fits your query.
 $ f5 query 'rename("/Common/web_pool", "/Common/web_primary_pool")' ltm.conf
 $ f5 query '.ltm.pool["/Common/web_pool"].name = "/Common/web_primary_pool"' ltm.conf
 $ f5 query '.ltm.pool["/Common/web_pool"].name |= with_name(., "web_primary_pool")' ltm.conf
@@ -413,6 +445,8 @@ part of a larger pipeline.
 ## L18. Move a family of objects by prefix
 
 ```
+# Give a new path to each object with a path that starts with /Common/legacy_.
+# The query also changes the objects that use them.
 $ f5 query 'rename_prefix("/Common/legacy_", "/Legacy/legacy_")' ltm.conf
 ```
 
@@ -466,6 +500,8 @@ For whole-partition moves (every object under `/Common/`), use
 ## L19. `--strict` — fail on zero-match writes
 
 ```
+# Try to rename an object that is not in the file.
+# With --strict this is an error, and the exit code is 2.
 $ f5 query --strict 'rename("/Common/does_not_exist", "/Common/x")' ltm.conf
 error: --strict: mutating query produced no textual change (no matches).  Check the path / predicate.
 $ echo $?
@@ -482,12 +518,14 @@ in CI to catch broken queries.
 The same rename, five ways:
 
 ```
+# Put the change in a variable, because the next five commands use it.
 RENAME='rename("/Common/legacy_pool", "/Common/legacy_app_pool")'
 ```
 
 ### L20a. Default — SCF unified-diff preview
 
 ```
+# Preview the change. The file stays the same.
 $ f5 query "$RENAME" ltm.conf
 ```
 
@@ -527,6 +565,7 @@ renamed '/Common/legacy_pool' -> '/Common/legacy_app_pool' (3 occurrence(s))
 ### L20b. `--write` — full rewritten SCF on stdout
 
 ```
+# Print the full configuration with the change. The file stays the same.
 $ f5 query --write "$RENAME" ltm.conf
 ```
 
@@ -537,6 +576,8 @@ re-render. Use `--in-place` to overwrite the file directly.
 ### L20c. `--format tmsh` — full tmsh re-render
 
 ```
+# Print one tmsh command for each object of the configuration.
+# The commands do not run. You can read them before you use them on a device.
 $ f5 query --write --format tmsh "$RENAME" ltm.conf
 ```
 
@@ -560,10 +601,12 @@ re-baselining on a device that already has the same skeleton.)
 ### L20d. `--format tmsh-delta` — only changed objects
 
 ```
+# Print tmsh commands only for the objects that change.
 $ f5 query --write --format tmsh-delta "$RENAME" ltm.conf
 ```
 
 ```
+renamed '/Common/legacy_pool' -> '/Common/legacy_app_pool' (3 occurrence(s))
 tmsh modify ltm virtual /Common/legacy_vs { destination /Common/192.168.50.100:80 pool /Common/legacy_app_pool }
 tmsh delete ltm pool /Common/legacy_pool
 tmsh create ltm pool /Common/legacy_app_pool { monitor /Common/http members replace-all-with { /Common/legacy1:80 { address 192.168.50.10 } } }
@@ -576,10 +619,13 @@ unchanged `web_pool`, `api_pool`, etc. are not emitted.
 ### L20e. `--format tmsh-delta --transaction` — atomic surgical apply
 
 ```
+# Print the same commands in one transaction.
+# BIG-IP then applies all of them or none of them.
 $ f5 query --write --format tmsh-delta --transaction "$RENAME" ltm.conf
 ```
 
 ```
+renamed '/Common/legacy_pool' -> '/Common/legacy_app_pool' (3 occurrence(s))
 cli transaction
 tmsh modify ltm virtual /Common/legacy_vs { destination /Common/192.168.50.100:80 pool /Common/legacy_app_pool }
 tmsh delete ltm pool /Common/legacy_pool
@@ -597,6 +643,7 @@ containing only the lines that changed.
 ## G1. GTM wide-IPs
 
 ```
+# Show the name of each wide IP.
 $ f5 query --raw '.gtm.wideip[].name' gtm.conf
 ```
 
@@ -611,6 +658,8 @@ A GTM pool member is an object whose `name` is the compound
 `<server>:<vs>` path. Stream the members and read `.name`.
 
 ```
+# Show one line for each member of each GTM pool.
+# The name of a member has the server and the virtual server.
 $ f5 query --raw '.gtm.pool[] | tsv(.name, .members[].name)' gtm.conf
 ```
 
@@ -623,6 +672,7 @@ api_app_pool        /Common/bigip-east:/Common/api_vs
 ## G3. Wide-IP → GTM pool (auto-deref)
 
 ```
+# Follow the link from each wide IP to its pools, and show the names.
 $ f5 query --raw '.gtm.wideip[] | tsv(.name, .pools[].name)' gtm.conf
 ```
 
@@ -651,6 +701,7 @@ argument — otherwise the runner has no source text for it and refuses.
 ## LG1. Address one document by name
 
 ```
+# Give the file the name $gtm, and show the wide IPs in it.
 $ f5 query --name gtm=gtm.conf --raw '$gtm.gtm.wideip[].name' gtm.conf
 ```
 
@@ -667,6 +718,9 @@ duplication for simple inspection queries.
 The flagship cross-document join.
 
 ```
+# Follow the path of a client through two files.
+# The path starts at a wide IP and ends at the address of a pool member.
+# The two select steps connect the files, because a name in one file is only text in the other.
 $ f5 query --name ltm=ltm.conf --name gtm=gtm.conf --merge --raw '
     $gtm.gtm.wideip[] | .name as $wn
     | .pools[] | .name as $gpn
@@ -713,6 +767,8 @@ Read top-to-bottom:
 When the *rewrite* needs to span both files, use `--merge`:
 
 ```
+# Give a virtual server a new name in both files.
+# With --merge the two files are one configuration, so the change goes to the GTM objects too.
 $ f5 query --merge 'rename("/Common/web_vs", "/Common/web_primary_vs")' ltm.conf gtm.conf
 ```
 
@@ -779,16 +835,16 @@ APM access-policies live in their own SCF stanzas and attach to LTM
 virtuals through the `apm profile access` name in the VS's
 `profiles { ... }` list.
 
-Only `ltm`, `gtm`, and `security` have a typed projection, so
-`.apm[...]` does not resolve — `f5 query '.apm["access-policy"][]'`
-errors with `apm: no entry 'access-policy'`. The rename engine works on
-the source text, so it reaches APM stanzas anyway.
+A query can read some APM kinds, for example
+`.apm["access-policy"][]`. A rename changes the text of the file, so it
+also reaches the APM kinds that a query cannot read.
 
 ## LA1. Which LTM virtuals use an APM profile?
 
 `.profiles` holds whole `name { … }` entries, so match on the prefix:
 
 ```
+# Show the virtual servers that use one access profile.
 $ f5 query --raw '.ltm.virtual[]
                   | select(any(.profiles[] | startswith(., "/Common/employee_login_profile")))
                   | .name' ltm.conf
@@ -801,6 +857,7 @@ vpn_vs
 ## LA2. Rename an APM profile — the LTM virtual follows
 
 ```
+# Give an access profile a new name in the APM file and in the LTM file.
 $ f5 query --merge 'rename("/Common/employee_login_profile", "/Common/sso_v2_profile")' ltm.conf apm.conf
 ```
 
@@ -823,7 +880,7 @@ renamed '/Common/employee_login_profile' -> '/Common/sso_v2_profile' (1 occurren
      }
 --- apm.conf
 +++ apm.conf (modified)
-@@ -37,6 +37,6 @@
+@@ -43,6 +43,6 @@
      }
      start-item /Common/employee_login_ent
  }
@@ -840,6 +897,8 @@ lines are one event per document.
 ## LA3. Rename the access-policy itself
 
 ```
+# Give an access policy a new name.
+# The access profile that uses it also changes. The virtual server does not change.
 $ f5 query --merge 'rename("/Common/employee_login", "/Common/employee_sso_v2")' ltm.conf apm.conf
 ```
 
@@ -850,16 +909,16 @@ renamed '/Common/employee_login' -> '/Common/employee_sso_v2' (2 occurrence(s))
 ```diff
 --- apm.conf
 +++ apm.conf (modified)
-@@ -26,7 +26,7 @@
-     caption Deny
-     agents { }
+@@ -32,7 +32,7 @@
+ apm policy agent aaa-localdb /Common/employee_login_localdb_auth_ag {
+     localdb-instance /Common/local_users
  }
 -apm policy access-policy /Common/employee_login {
 +apm policy access-policy /Common/employee_sso_v2 {
      default-ending /Common/employee_login_end_deny
      items {
          /Common/employee_login_ent { }
-@@ -38,5 +38,5 @@
+@@ -44,5 +44,5 @@
      start-item /Common/employee_login_ent
  }
  apm profile access /Common/employee_login_profile {
@@ -871,6 +930,55 @@ renamed '/Common/employee_login' -> '/Common/employee_sso_v2' (2 occurrence(s))
 The `access-policy` field of the `apm profile access` follows the
 header rename. The profile name itself didn't change, so the LTM VS
 needs no update.
+
+---
+
+# Part 4 — Live devices and estates
+
+The same queries read a device or an estate.
+[How the F5 tools name and open their sources](design/f5/f5-sources.md)
+has all the forms of an address, and the rules for credentials. These
+commands only read. A query cannot change a device.
+
+## D1. Ask one device
+
+```sh
+# Type the password. The command line and its history do not show it.
+read -rs F5_PASSWORD && export F5_PASSWORD
+
+# Read the virtual servers and pools from the device, and show one line for each virtual server.
+# F5Q uses iControl REST first. It uses tmsh for a kind that REST does not give.
+f5 query --raw '.ltm.virtual[] | tsv(.name, .pool.name)' bigip://reader@192.0.2.1
+```
+
+## D2. Ask each device of an estate
+
+```sh
+# Write the estate file. It has the names and the addresses, and it has no password.
+cat > shops.tcl <<'END'
+estate shops
+
+# These two devices use the same account, which can only read.
+device lb-a -address 192.0.2.1 -labels {user reader}
+device lb-b -address 192.0.2.2 -labels {user reader}
+
+# This device is an archive. The query reads the file and makes no connection.
+device lb-c -labels {archive lb-c.ucs}
+END
+
+# Show the pools of each device. The first column is the device that the pool comes from.
+# If a device does not answer, a warning names it, and the other devices still give their pools.
+f5 query --raw '.ltm.pool[] | tsv(source_file(.), .name)' estate:shops.tcl
+```
+
+## D3. Compare a device with its archive
+
+```sh
+# Show the objects that are different on the device and in the archive.
+# The part after # is the name of one device in the estate file.
+# The exit code is 1 if there is a difference, and 0 if there is none.
+f5 diff lb-a.ucs 'estate:shops.tcl#lb-a'
+```
 
 ---
 
