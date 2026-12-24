@@ -175,8 +175,10 @@ fn distinct(inputs: Vec<Input>, repeated: &mut Vec<String>) -> Vec<Input> {
     for mut input in inputs {
         match places.entry((input.kind.clone(), input.name.clone())) {
             Entry::Occupied(place) => {
-                let name = input.name.as_deref().unwrap_or_default();
-                repeated.push(format!("{} {name}", input.kind).trim_end().to_owned());
+                if !shares_names(&input) {
+                    let name = input.name.as_deref().unwrap_or_default();
+                    repeated.push(format!("{} {name}", input.kind).trim_end().to_owned());
+                }
                 absorb(&mut kept[*place.get()], input);
             }
             Entry::Vacant(place) => {
@@ -230,6 +232,10 @@ pub(crate) fn defines(header: &str, family: &str, path: &str) -> bool {
     rest.starts_with(' ') && (path == name || path.ends_with(&format!("/{name}")))
 }
 
+/// Kinds in which BIG-IP itself gives one name to different objects. Each of
+/// these has its own `insp-id`.
+const SHARED_NAMES: [&str; 1] = ["security protocol-inspection compliance-objects"];
+
 /// The objects that the text defines more than one time in a way that the
 /// reader does not merge. A query then gives the values of the first one.
 #[must_use]
@@ -240,7 +246,8 @@ pub fn unmerged_definitions(text: &str) -> Vec<String> {
     }
     let read = read_objects(text, "/Common", bigip_adaptor::schema());
     let mut seen = HashSet::new();
-    let names = read.inputs.iter().map(|input| {
+    let inputs = read.inputs.iter().filter(|input| !shares_names(input));
+    let names = inputs.map(|input| {
         let name = input.name.as_deref().unwrap_or_default();
         format!("{} {name}", input.kind).trim_end().to_owned()
     });
@@ -250,6 +257,10 @@ pub fn unmerged_definitions(text: &str) -> Vec<String> {
             MODULE_NAMES.contains(&module) && !seen.insert(name.clone())
         })
         .collect()
+}
+
+fn shares_names(input: &Input) -> bool {
+    SHARED_NAMES.contains(&input.kind.as_str())
 }
 
 /// What an object uses. The view finds the names in a field that the catalogue
@@ -328,5 +339,30 @@ impl ObjectGraph {
         }
         found.sort_by_key(|object| (registry_kind(object.kind()).unwrap_or(""), object.name()));
         found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn objects_that_share_a_name_are_no_repeated_definition() {
+        let repeated = |text: &str| {
+            let source = TextSource {
+                uri: "a",
+                partition: "Common",
+                text,
+            };
+            [
+                unmerged_definitions(text).len(),
+                read_view(&[source]).1.len(),
+            ]
+        };
+        let kind = SHARED_NAMES[0];
+        let one = |id| format!("{kind} /Common/allowed {{\n    insp-id {id}\n}}\n");
+        assert_eq!(repeated(&(one(11800) + &one(11801))), [0, 0]);
+        let web = include_str!("../../f5q-cli/tests/fixtures/repeated-definitions.conf");
+        assert_eq!(repeated(web), [1, 1]);
     }
 }

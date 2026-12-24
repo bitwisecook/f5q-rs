@@ -425,7 +425,11 @@ fn is_administrator(access: &Access) -> bool {
 /// kind that is one word longer.
 fn members(kind: &str) -> Vec<String> {
     let schema = bigip_adaptor::schema();
-    let kinds = || schema.kinds().map(|known| known.kind.as_str());
+    let kinds = || {
+        let kinds = schema.kinds().map(|known| known.kind.as_str());
+        // A block of a client SSL profile, which the catalogue takes for a kind.
+        kinds.filter(|kind| *kind != "ltm profile cert-extension-includes")
+    };
     if kinds().any(|known| known == kind) {
         return vec![kind.to_owned()];
     }
@@ -776,6 +780,12 @@ mod tests {
             ),
             ("ltm monitor tcp", "/Common/mine", "/Common/tcp", false),
             (
+                "ltm monitor tcp",
+                "/Common/standard_bd_monitor_us",
+                "/Common/tcp",
+                true,
+            ),
+            (
                 "ltm profile tcp",
                 "/Common/tcp-lan-optimized",
                 "/Common/tcp",
@@ -783,6 +793,10 @@ mod tests {
             ),
             ("ltm profile tcp", "/Common/mine", "/Common/tcp", false),
             ("ltm profile tcp", "/Shop/tcp", "/Common/tcp", false),
+            ("ltm monitor mqtt", "/Common/mqtt", "none", true),
+            ("ltm monitor mqtt", "/Common/mine", "/Common/mqtt", false),
+            ("ltm profile sse", "/Common/new_one", "none", true),
+            ("ltm profile sse", "/Common/mine", "/Common/sse", false),
         ] {
             let item = json!({ "name": "x", "fullPath": name, "defaultsFrom": parent });
             assert_eq!(
@@ -801,6 +815,8 @@ mod tests {
                 "tmsh {kind} {name}"
             );
         }
+        let bare = json!({ "name": "http2", "fullPath": "/Common/http2" });
+        assert!(supplied(canned::rest("ltm monitor http2", &bare)));
         let pool = json!({ "name": "http", "fullPath": "/Common/http" });
         assert!(!supplied(canned::rest("ltm pool", &pool)));
     }
