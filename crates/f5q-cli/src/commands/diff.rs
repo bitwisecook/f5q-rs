@@ -36,6 +36,10 @@ pub fn run_diff(
             kinds.join(", ")
         );
     }
+    eprintln!(
+        "note: diff compares the main settings of an object, such as the members of a pool, and \
+         not every setting"
+    );
     if let Some(first) = report.hidden_secrets.first() {
         eprintln!(
             "warning: {} secret(s) not compared, because one side hides them, the first is {} {}: {}",

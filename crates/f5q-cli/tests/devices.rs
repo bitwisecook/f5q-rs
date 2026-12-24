@@ -163,6 +163,7 @@ fn quotation_marks_are_no_difference() {
     }
     let run = estate.run(&["diff", "plain", "quoted"]);
     assert_eq!(run.code, 0, "{}", run.stdout);
+    assert!(run.stderr.contains("not every setting"), "{}", run.stderr);
 }
 
 /// A device lists each address list and port list for `net` and for `security
