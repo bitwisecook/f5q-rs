@@ -21,9 +21,9 @@ bigip-control = { workspace = true, features = ["ssh"] }
 bigip-object = { workspace = true }
 f5q-query = { path = "../f5q-query", default-features = false }
 rpassword = "7"
-
-[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
 
 [lints]
 workspace = true

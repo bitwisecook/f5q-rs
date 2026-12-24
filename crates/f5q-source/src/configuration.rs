@@ -21,6 +21,9 @@ pub struct Configuration {
     /// `kind field` for each field that the device gave and that the text does
     /// not hold. The field can name an object that then seems to have no user.
     pub left_out: Vec<String>,
+    /// For a device, its text with the objects that F5 supplies, which
+    /// `loaded` leaves out. The user can have changed one.
+    pub with_supplied: Option<String>,
 }
 
 impl Configuration {
@@ -56,6 +59,7 @@ pub fn configurations(inputs: &[String], options: &Options) -> Result<Configurat
             loaded,
             unread: Vec::new(),
             left_out: Vec::new(),
+            with_supplied: None,
         });
     }
     for input in &remote {
@@ -80,6 +84,7 @@ pub fn configurations(inputs: &[String], options: &Options) -> Result<Configurat
 }
 
 fn read(named: Named) -> Result<Configuration, String> {
+    let mut with_supplied = None;
     let (source, extracted_from_ucs, unread, left_out) = match named.source {
         Source::Fault(why) => return Err(why),
         Source::File(input) => {
@@ -87,6 +92,7 @@ fn read(named: Named) -> Result<Configuration, String> {
             (input.source, from_ucs, Vec::new(), Vec::new())
         }
         Source::Device(device) => {
+            with_supplied = Some(device.text());
             let saved = device.saved();
             let left_out = saved.left_out.into_iter().collect();
             (saved.text, true, device.unread().to_vec(), left_out)
@@ -102,5 +108,6 @@ fn read(named: Named) -> Result<Configuration, String> {
         }],
         unread,
         left_out,
+        with_supplied,
     })
 }

@@ -165,6 +165,49 @@ fn quotation_marks_are_no_difference() {
     assert_eq!(run.code, 0, "{}", run.stdout);
 }
 
+/// A device lists each address list and port list for `net` and for `security
+/// firewall`. A file has them once.
+#[test]
+fn a_list_with_two_kinds_counts_once() {
+    let list = |kind: &str, name: &str, field: &str, entry: &str| {
+        let mut object = serde_json::json!({
+            "kind": format!("tm:{kind}:{0}state", kind.rsplit(':').next().unwrap()),
+            "name": name, "partition": "Shop", "fullPath": format!("/Shop/{name}"),
+            "generation": 1,
+        });
+        object[field] = serde_json::json!([{ "name": entry }]);
+        serde_json::json!([object])
+    };
+    let mut device: Value = serde_json::from_str(CHECKOUT_REST).unwrap();
+    for module in ["net", "security:firewall"] {
+        for (kind, name, field, entry) in [
+            ("address-list", "clients", "addresses", "192.0.2.0/24"),
+            ("port-list", "web", "ports", "80"),
+        ] {
+            let kind = format!("{module}:{kind}");
+            device[kind.replace(':', "/")] = list(&kind, name, field, entry);
+        }
+    }
+    let device = https::Endpoint::start(&device.to_string());
+    let input = format!("rest://{USER}@127.0.0.1:{}", device.port);
+    let estate = Estate::start("lists", "");
+    let pulled = estate.json(&["stats", "--json", &input]).to_string();
+    for name in ["/Shop/clients", "/Shop/web"] {
+        let found = pulled.matches(&format!("\"{name}\"")).count();
+        assert!(found <= 1, "{name}: {pulled}");
+    }
+    let lists = "net address-list /Shop/clients {\n    addresses {\n        192.0.2.0/24 { }\n    }\n}\n\
+                 net port-list /Shop/web {\n    ports {\n        80 { }\n    }\n}\n";
+    let saved = std::fs::read_to_string(estate.directory.join("bigip.conf")).unwrap();
+    std::fs::write(estate.directory.join("lists.conf"), saved + lists).unwrap();
+    let diff = estate.json(&["diff", "--json", "lists.conf", &input]);
+    assert_eq!(diff["added"], serde_json::json!([]), "{diff}");
+    assert_eq!(names(&diff, "fullPath"), [""; 0], "{diff}");
+    let diff = estate.json(&["diff", "--json", "bigip.conf", &input]);
+    let added = diff["added"].as_array().unwrap();
+    assert_eq!(added.len(), 2, "{diff}");
+}
+
 #[test]
 fn a_name_chooses_one_device_of_an_estate() {
     let estate = Estate::start("one", "");
@@ -180,7 +223,7 @@ fn a_name_chooses_one_device_of_an_estate() {
     let more = format!("auth partition Shop {{ }}\n{saved}");
     std::fs::write(estate.directory.join("saved.conf"), more).unwrap();
     let run = estate.run(&["diff", "saved.conf", "estate:shops.tcl#lb-a"]);
-    assert!(!run.stdout.contains("[generic] Shop"), "{}", run.stdout);
+    assert!(!run.stdout.contains("Shop\n"), "{}", run.stdout);
     let note = "not compared, because F5Q does not read them from a device: auth partition";
     assert!(run.stderr.contains(note), "{}", run.stderr);
     let run = estate.run(&["diff", "bigip.conf", "estate:shops.tcl"]);

@@ -91,13 +91,29 @@ pub(crate) fn answer_each(
     Ok(Answer { text, code })
 }
 
-/// The URI and text of an input that must be one configuration.
-pub(crate) fn read_one(input: &str, sources: &SourceArgs) -> Result<(String, String), String> {
+/// One configuration, and for a device the kinds that it refused.
+pub(crate) struct One {
+    pub uri: String,
+    pub text: String,
+    /// See `Configuration::with_supplied`.
+    pub with_supplied: Option<String>,
+    pub unread: Option<Vec<String>>,
+}
+
+/// An input that must be one configuration.
+pub(crate) fn read_one_configuration(input: &str, sources: &SourceArgs) -> Result<One, String> {
     if !f5q_source::is_remote(input) {
-        return bigip_conf::input::read_path(input, false, &sources.passphrase.to_options())
-            .map_err(|error| error.to_string());
+        let options = sources.passphrase.to_options();
+        let read = bigip_conf::input::read_path(input, false, &options);
+        let (uri, text) = read.map_err(|error| error.to_string())?;
+        return Ok(One {
+            uri,
+            text,
+            with_supplied: None,
+            unread: None,
+        });
     }
-    let mut read = read_all(input, sources)?;
+    let mut read = read_remote(input, sources)?;
     if read.len() > 1 {
         return Err(format!(
             "{input}: this command reads one device. Add #NAME to choose it"
@@ -106,17 +122,38 @@ pub(crate) fn read_one(input: &str, sources: &SourceArgs) -> Result<(String, Str
     Ok(read.remove(0))
 }
 
+/// The URI and text of an input that must be one configuration.
+pub(crate) fn read_one(input: &str, sources: &SourceArgs) -> Result<(String, String), String> {
+    read_one_configuration(input, sources).map(|one| (one.uri, one.text))
+}
+
+/// The configurations of a device or an estate.
+fn read_remote(input: &str, sources: &SourceArgs) -> Result<Vec<One>, String> {
+    let all = configurations(&[input.to_owned()], &sources.to_options())?;
+    for (uri, why) in &all.faults {
+        eprintln!("warning: {uri} is not in the answer: {why}");
+    }
+    let each = all.found.into_iter().flat_map(|one| {
+        // A file in an estate is not a device.
+        let unread = one.with_supplied.is_some().then_some(one.unread);
+        let with_supplied = one.with_supplied;
+        one.loaded.into_iter().map(move |loaded| One {
+            uri: loaded.uri,
+            text: loaded.source,
+            with_supplied: with_supplied.clone(),
+            unread: unread.clone(),
+        })
+    });
+    Ok(each.collect())
+}
+
 /// The URI and text of each configuration of an input.
 pub(crate) fn read_all(input: &str, sources: &SourceArgs) -> Result<Vec<(String, String)>, String> {
     if !f5q_source::is_remote(input) {
         return read_one(input, sources).map(|one| vec![one]);
     }
-    let all = configurations(&[input.to_owned()], &sources.to_options())?;
-    for (uri, why) in &all.faults {
-        eprintln!("warning: {uri} is not in the answer: {why}");
-    }
-    let loaded = all.found.into_iter().flat_map(|one| one.loaded);
-    Ok(loaded.map(|one| (one.uri, one.source)).collect())
+    let read = read_remote(input, sources)?;
+    Ok(read.into_iter().map(|one| (one.uri, one.text)).collect())
 }
 
 /// [`read_one`] for a path.

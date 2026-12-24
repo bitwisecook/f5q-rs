@@ -9,7 +9,7 @@
 //! engine reads the fields of those views. The source is read-only.
 
 use std::cell::LazyCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
 use bigip_adaptor::access::{Access, AccountRef, Partition};
@@ -48,13 +48,14 @@ const UNPROJECTED: [&str; 14] = [
     "sys snmp",
 ];
 
-/// Whether [`Live::load_configuration`] reads objects of this kind.
+/// Whether [`Live::load_configuration`] reads objects of this kind: one that it
+/// names, or one of a family. See [`members`].
 #[must_use]
 pub fn is_read(kind: &str) -> bool {
-    projection::kinds().chain(UNPROJECTED).any(|known| {
-        let rest = kind.strip_prefix(known);
-        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-    })
+    let family = kind.rsplit_once(' ').map(|(family, _)| family);
+    projection::kinds()
+        .chain(UNPROJECTED)
+        .any(|known| known == kind || Some(known) == family)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,8 +278,21 @@ impl Live {
         if let Some(version) = self.version() {
             let _ = writeln!(all.text, "#TMSH-VERSION: {version}\n");
         }
+        // The device lists each port list a second time, with another kind.
+        let port_lists: HashSet<String> = self
+            .read
+            .get("net port-list")
+            .into_iter()
+            .flatten()
+            .flat_map(View::objects)
+            .filter_map(|object| object.name().map(str::to_owned))
+            .collect();
+        let is_second = |object: Object<'_>| {
+            object.kind().as_str() == "security firewall port-list"
+                && object.name().is_some_and(|name| port_lists.contains(name))
+        };
         for view in self.read.values().flatten() {
-            let one = stanzas_of(view, &wanted);
+            let one = stanzas_of(view, |object| wanted(object) && !is_second(object));
             // The adaptor does not know the name of each secret.
             all.text += &hide_secrets(&one.text).0;
             all.left_out.extend(one.left_out);
@@ -831,6 +845,13 @@ mod tests {
                 true,
             ),
             ("ltm profile tcp", "/Common/mine", "/Common/tcp", false),
+            ("ltm profile tcp", "/Common/s3-tcp", "/Common/tcp", true),
+            (
+                "ltm monitor http2",
+                "/Common/http2_head_f5",
+                "/Common/http2",
+                true,
+            ),
             ("ltm profile tcp", "/Shop/tcp", "/Common/tcp", false),
             ("ltm monitor mqtt", "/Common/mqtt", "none", true),
             ("ltm monitor mqtt", "/Common/mine", "/Common/mqtt", false),

@@ -75,7 +75,10 @@ The certificate and the SSH host key of a device must verify, unless `--insecure
 - **Each answer names its device.** A device of an estate has the URI `bigip://NAME`. In a query, `source_file(.)` and `provenance(.)` give it for each object.
 - **A device that cannot be read is named.** The other devices still answer. There is a warning on the standard error, and the output has the URI with the reason. In JSON this is an `error` field. The exit code is 0, or 2 with `query --strict`. If no device answers, or if the only input is a device that does not, the command fails.
 - **A kind that cannot be read is named.** A warning lists it. `cleanup` gives no answer for a device if an unread kind could use an object that it would delete.
-- **A device gives the kinds that F5Q knows.** A UCS has the text of every kind, for example 2,601 `security bot-defense signature` objects on one lab device. `graph`, `stats` and `diff` then have more entries for the archive than for the device.
+- **A device gives the kinds that F5Q knows.** A UCS has the text of every kind, for example 2,601 `security bot-defense signature` objects on one lab device. `graph` and `stats` then have more entries for the archive than for the device. `diff` compares only the kinds that F5Q reads from a device, and a warning names the others.
+- **A default is not a difference.** A device states each default and lists F5's own objects, and a saved configuration leaves them out. `diff` ignores a default that only one side states, and the status of a pool member. It shows each other value in the fields that it compares. F5Q does not know the defaults of F5's own objects, so if only the device has such an object, `diff` does not show it.
+- **`diff` names a secret and never shows its value.** Between two files it tells which secret is not the same. A device hides its secrets, so a warning tells how many were not compared.
+- **`cleanup` never proposes an object of F5.** This is also so with `--no-keep-common`.
 - **Supplied objects.** A device also returns the objects that BIG-IP supplies, such as `/Common/tcp`. A saved configuration leaves them out, so the commands that work on text do too. A query shows them. `f5q_query::supplied::is_supplied` makes the decision.
 
 ## Reports

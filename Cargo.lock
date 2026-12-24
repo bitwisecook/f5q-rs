@@ -1499,7 +1499,9 @@ dependencies = [
  "bigip-object",
  "f5q-query",
  "rpassword",
+ "serde",
  "serde_json",
+ "tcl-registry",
 ]
 
 [[package]]

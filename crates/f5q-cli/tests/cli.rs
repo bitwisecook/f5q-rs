@@ -266,6 +266,18 @@ fn explain_takes_none_for_no_snat_pool() {
 
 /// BIG-IP merges the two definitions, so the pool and both profiles are in use.
 #[test]
+fn cleanup_never_deletes_an_object_of_f5() {
+    let input = fixtures_dir().join("supplied-profile.conf");
+    let input = input.to_str().unwrap();
+    let script = String::from_utf8(run_f5(&["cleanup", "--no-keep-common", input])).unwrap();
+    assert!(script.contains("delete ltm profile client-ssl /Common/mine"));
+    assert!(
+        !script.contains("client-ssl /Common/clientssl-legacy"),
+        "{script}"
+    );
+}
+
+#[test]
 fn cleanup_keeps_what_a_second_definition_uses() {
     let input = fixtures_dir().join("repeated-definitions.conf");
     let input = input.to_str().unwrap();
