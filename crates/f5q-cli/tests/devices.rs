@@ -219,13 +219,13 @@ fn a_name_chooses_one_device_of_an_estate() {
             assert_eq!(names(&diff[change], "fullPath"), [""; 0], "{name}: {diff}");
         }
     }
-    // F5Q does not read a partition from a device, so it cannot compare it.
+    // F5Q does not read a revocation list from a device, so it cannot compare it.
     let saved = std::fs::read_to_string(estate.directory.join("bigip.conf")).unwrap();
-    let more = format!("auth partition Shop {{ }}\n{saved}");
+    let more = format!("sys file ssl-crl /Shop/crl {{ }}\n{saved}");
     std::fs::write(estate.directory.join("saved.conf"), more).unwrap();
     let run = estate.run(&["diff", "saved.conf", "estate:shops.tcl#lb-a"]);
-    assert!(!run.stdout.contains("Shop\n"), "{}", run.stdout);
-    let note = "not compared, because F5Q does not read them from a device: auth partition";
+    assert!(!run.stdout.contains("/Shop/crl"), "{}", run.stdout);
+    let note = "not compared, because a device or a file does not give them: sys file ssl-crl";
     assert!(run.stderr.contains(note), "{}", run.stderr);
     let run = estate.run(&["diff", "bigip.conf", "estate:shops.tcl"]);
     assert_eq!(run.code, 2, "{}", run.stdout);

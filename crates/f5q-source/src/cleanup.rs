@@ -3,10 +3,11 @@
 
 //! What a cleanup of a device must know before it proposes to delete.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use bigip_conf::graph::registry_kind;
-use bigip_object::{Kind, View};
+use bigip_conf_tree::tmsh::stanzas;
+use bigip_object::{Direction, Kind, Object, View};
 use f5q_query::supplied::is_supplied_name;
 use tcl_registry::bigip::reference_edges_from;
 
@@ -32,6 +33,84 @@ pub fn supplied_names(view: &View) -> HashSet<String> {
     supplied
         .filter_map(|object| object.name().map(str::to_owned))
         .collect()
+}
+
+/// The start of the names under which AS3, its service discovery and FAST store
+/// their data. Without it, AS3 does not know what it deployed.
+const TOOL_DATA: [&str; 5] = [
+    "/Common/appsvcs/",
+    "/Common/ServiceDiscovery/",
+    "/Common/f5-appsvcs-templates/",
+    "/Common/__appsvcs",
+    "/Common/____appsvcs",
+];
+
+/// The part of `/Common` that an AS3 declaration can fill.
+const AS3_SHARED: &str = "/Common/Shared/";
+
+/// What a cleanup must keep.
+#[derive(Debug, Default)]
+pub struct Keep {
+    /// The names of objects.
+    pub paths: HashSet<String>,
+    /// The start of the names of objects.
+    pub prefixes: Vec<String>,
+    /// Those of `prefixes` that AS3 manages. A change there belongs in the
+    /// declaration, so the user must learn that these were not looked at.
+    pub as3: Vec<String>,
+}
+
+impl Keep {
+    /// What the user keeps, F5's own objects, the data of AS3 and FAST, the
+    /// tenants of AS3, and all that these use. An entry of `wanted` with a `/`
+    /// at its end is a partition or folder. `files` are the `(file, text)` pairs
+    /// that the view was read from.
+    #[must_use]
+    pub fn new(view: &View, files: &[(&str, &str)], wanted: &[String]) -> Self {
+        let (prefixes, paths): (Vec<_>, Vec<_>) =
+            wanted.iter().cloned().partition(|one| one.ends_with('/'));
+        let as3 = as3_folders(files);
+        let mut keep = Self {
+            paths: supplied_names(view),
+            prefixes,
+            as3,
+        };
+        keep.paths.extend(paths);
+        keep.prefixes.extend(TOOL_DATA.map(str::to_owned));
+        keep.prefixes.extend(keep.as3.iter().cloned());
+
+        let kept = view.objects().filter(|object| keep.has(*object));
+        let used: Vec<_> = kept
+            .flat_map(|object| object.walk(Direction::Uses, &|_| true, None))
+            .filter_map(|found| found.object.name().map(str::to_owned))
+            .collect();
+        keep.paths.extend(used);
+        keep
+    }
+
+    fn has(&self, object: Object<'_>) -> bool {
+        object.name().is_some_and(|name| {
+            self.paths.contains(name) || self.prefixes.iter().any(|start| name.starts_with(start))
+        })
+    }
+}
+
+/// The folders of AS3's tenants. AS3 writes its name into the description of
+/// each partition that it changes.
+fn as3_folders(files: &[(&str, &str)]) -> Vec<String> {
+    let mut folders = BTreeSet::new();
+    for stanza in files.iter().flat_map(|(_, text)| stanzas(text).0) {
+        let name = stanza.header.rsplit(' ').next().unwrap_or_default();
+        let is_tenant = stanza.header.starts_with("auth partition ")
+            && name != "Common"
+            && stanza.body.contains("Updated by AS3");
+        if is_tenant {
+            folders.insert(format!("/{name}/"));
+        } else if name.starts_with(AS3_SHARED) {
+            folders.insert(AS3_SHARED.to_owned());
+        }
+    }
+    folders.into_iter().collect()
 }
 
 /// Whether an object of this kind can use one that a cleanup deletes. A kind
@@ -63,7 +142,61 @@ fn can_name_a_user(left_out: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::can_name_a_user;
+    use bigip_conf::cleanup::compute_cleanup;
+    use f5q_query::view::{TextSource, read_view};
+    use serde_json::json;
+
+    use super::*;
+    use crate::canned;
+
+    #[test]
+    fn a_cleanup_keeps_what_as3_and_fast_store_and_manage() {
+        let mut text: String = [
+            "/Common/appsvcs/dataStore",
+            "/Common/appsvcs/settings",
+            "/Common/__appsvcs_update",
+            "/Common/____appsvcs_declaration-1766600000000",
+            "/Common/ServiceDiscovery/tasks",
+            "/Common/f5-appsvcs-templates/dataStore",
+            "/Common/f5-appsvcs-templates/config",
+            "/Common/mine",
+        ]
+        .map(|name| format!("ltm data-group internal {name} {{\n    type string\n}}\n"))
+        .concat();
+        text += "auth partition Sales {\n    description \"Updated by AS3 at Thu, 24 Dec 2026\"\n}\n\
+                 auth partition Shop {\n    description \"By hand\"\n}\n\
+                 ltm monitor http /Common/used {\n    defaults-from /Common/http\n}\n\
+                 ltm pool /Sales/app/web {\n    monitor /Common/used\n}\n\
+                 ltm pool /Common/Shared/web { }\n\
+                 ltm pool /Shop/web { }\n";
+        let source = TextSource {
+            uri: "f",
+            text: &text,
+            partition: "Common",
+        };
+        let (view, _) = read_view(&[source]);
+        let keep = Keep::new(&view, &[("f", &text)], &[]);
+        assert_eq!(keep.as3, ["/Common/Shared/", "/Sales/"]);
+        let report = compute_cleanup(&view, &[("f", &text)], &keep.paths, &keep.prefixes);
+        let mut names: Vec<_> = report.candidates.iter().map(|one| &one.full_path).collect();
+        names.sort();
+        assert_eq!(names, ["/Common/mine", "/Shop/web"]);
+    }
+
+    #[test]
+    fn a_device_tells_which_partition_as3_manages() {
+        let description = "Updated by AS3 at Thu, 24 Dec 2026";
+        let rest = canned::rest(
+            "auth partition",
+            &json!({ "name": "Sales", "fullPath": "Sales", "description": description }),
+        );
+        let text = format!("auth partition Sales {{\n    description \"{description}\"\n}}\n");
+        for view in [rest, canned::tmsh("auth partition", &text)] {
+            let written = crate::stanza::stanzas(&view).text;
+            assert_eq!(as3_folders(&[("d", &written)]), ["/Sales/"]);
+            assert!(written.starts_with("auth partition Sales {"), "{written}");
+        }
+    }
 
     #[test]
     fn only_a_field_that_can_name_an_object_stops_a_cleanup() {

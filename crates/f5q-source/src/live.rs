@@ -31,7 +31,7 @@ const TIMEOUT: f64 = 30.0;
 
 /// The kinds that a report or another command reads and that have no
 /// projection.
-const UNPROJECTED: [&str; 14] = [
+const UNPROJECTED: [&str; 15] = [
     "apm aaa",
     "apm policy access-policy",
     "apm policy policy-item",
@@ -39,6 +39,7 @@ const UNPROJECTED: [&str; 14] = [
     "apm profile access",
     "apm profile connectivity",
     "apm resource",
+    "auth partition",
     "auth password-policy",
     "auth user",
     "cm device",

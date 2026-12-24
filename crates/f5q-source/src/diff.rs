@@ -99,6 +99,9 @@ const SAME_KIND: &[(&str, &str)] = &[
     ),
 ];
 
+/// Objects that only a device or only a file gives.
+const ONE_SIDED: [(&str, &str); 2] = [("auth user", "root"), ("net interface", "mgmt")];
+
 /// Map a `Placed.table_name` to the diff "kind".
 fn table_to_kind(table: &str) -> Option<&'static str> {
     match table {
@@ -174,7 +177,8 @@ pub struct Diff {
     /// Secrets that one side hides. A device always hides them.
     #[serde(skip)]
     pub hidden_secrets: Vec<Secret>,
-    /// Kinds of an object of one side that the other, a device, did not give.
+    /// Kinds, or a kind with a name, that one side has and the other cannot
+    /// give.
     #[serde(skip)]
     pub not_compared: BTreeSet<String>,
 }
@@ -200,8 +204,23 @@ pub fn compare(before: Side<'_>, after: Side<'_>) -> Diff {
             .any(|unread| !is_read(kind) || unread.iter().any(|one| one == kind))
     };
     let device = sides.iter().any(|side| side.unread.is_some());
-    let a = inventory(before.text, &refused, &mut diff.not_compared);
-    let b = inventory(after.text, &refused, &mut diff.not_compared);
+    let mut a = inventory(before.text, &refused, &mut diff.not_compared);
+    let mut b = inventory(after.text, &refused, &mut diff.not_compared);
+    if device {
+        let mut drop_one_sided = |one: &mut Inventory, other: &Inventory| {
+            one.retain(|key, _| {
+                let (kind, path) = (key.0.as_str(), key.1.as_str());
+                let leaf = path.rsplit('/').next().unwrap_or(path);
+                let keep = other.contains_key(key) || !ONE_SIDED.contains(&(kind, leaf));
+                if !keep {
+                    diff.not_compared.insert(format!("{kind} {path}"));
+                }
+                keep
+            });
+        };
+        drop_one_sided(&mut a, &b);
+        drop_one_sided(&mut b, &a);
+    }
 
     let only = |one: &Inventory, other: &Inventory, status| -> Vec<ObjectChange> {
         one.iter()
@@ -551,7 +570,14 @@ mod tests {
         for diff in both_ways(DEVICE) {
             assert!(diff.is_empty(), "{diff:#?}");
             let kinds: Vec<_> = diff.not_compared.iter().map(String::as_str).collect();
-            assert_eq!(kinds, ["apm resource remote-desktop rdp", "auth partition"]);
+            assert_eq!(
+                kinds,
+                [
+                    "apm resource remote-desktop rdp",
+                    "auth user /Common/root",
+                    "net interface mgmt"
+                ]
+            );
         }
     }
 

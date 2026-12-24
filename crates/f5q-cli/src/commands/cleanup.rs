@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use bigip_conf::cleanup::{compute_cleanup, report_to_json};
-use f5q_source::cleanup::{supplied_names, unknown_users};
+use f5q_source::cleanup::{Keep, unknown_users};
 use tcl_cli_support::{OutputTarget, write_text_output};
 
 use super::answer::{Answer, Form, answer_each};
@@ -23,11 +23,9 @@ pub fn run_cleanup(
     output: Option<&Path>,
     sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    // An entry with a `/` at its end is a partition.
-    let partitions = keep.iter().filter(|one| one.ends_with('/'));
-    let mut keep_partitions: Vec<String> = partitions.cloned().collect();
+    let mut wanted = keep.to_vec();
     if !no_keep_common {
-        keep_partitions.push("/Common/".to_owned());
+        wanted.push("/Common/".to_owned());
     }
 
     let form = if json { Form::Json } else { Form::Text("#") };
@@ -39,9 +37,16 @@ pub fn run_cleanup(
         let view = super::object_view(&configuration.loaded);
         let files = super::view_files(&configuration.loaded);
 
-        let mut keep_paths = supplied_names(&view);
-        keep_paths.extend(keep.iter().filter(|one| !one.ends_with('/')).cloned());
-        let report = compute_cleanup(&view, &files, &keep_paths, &keep_partitions);
+        let keep = Keep::new(&view, &files, &wanted);
+        if !keep.as3.is_empty() {
+            eprintln!(
+                "warning: {}: AS3 manages {}, so no object there is in the answer. Change its \
+                 declaration to delete one",
+                configuration.uri(),
+                keep.as3.join(", ")
+            );
+        }
+        let report = compute_cleanup(&view, &files, &keep.paths, &keep.prefixes);
 
         let mut rendered = if json {
             report_to_json(&report)
