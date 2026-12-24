@@ -4,7 +4,7 @@
 //! Views of a device that gives the same reply to each request.
 
 use bigip_control::blocking::{Adaptor, Drivers, Providers};
-use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
+use bigip_control::driver::{archive::ArchiveDriver, rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::{
     Connection, HttpExchange, HttpReply, HttpRequest, TmshCarrier, TmshReply, TmshRequest,
 };
@@ -61,5 +61,11 @@ pub fn rest_setting(kind: &str, mut fields: serde_json::Value) -> View {
 /// The view of what `tmsh list` writes.
 pub fn tmsh(kind: &str, text: &str) -> View {
     let driver = TmshDriver::new(Connection::tmsh(Always(text.to_owned())));
+    load(driver.into(), kind)
+}
+
+/// The view of a saved configuration.
+pub fn archive(text: &str, kind: &str) -> View {
+    let driver = ArchiveDriver::new(Connection::bytes("saved.conf", text.as_bytes().to_vec()));
     load(driver.into(), kind)
 }

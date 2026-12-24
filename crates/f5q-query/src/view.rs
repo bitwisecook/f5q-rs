@@ -16,8 +16,9 @@ use bigip_conf_tree::{ltm, tmsh};
 use bigip_object::{Coverage, Input, Object, Schema, Via, View};
 use tcl_registry::bigip::{reference_edges_from, reference_targets};
 
-use crate::facts::{kebab, native_inputs};
+use crate::facts::native_inputs;
 use crate::projection::MODULE_NAMES;
+use bigip_conf::view_text::kebab;
 
 /// Configuration text, with the partition of a name that has none.
 #[derive(Clone, Copy, Debug)]
