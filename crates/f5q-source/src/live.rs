@@ -22,7 +22,7 @@ use f5q_query::projection::{self, unstructured};
 use f5q_query::supplied::is_supplied;
 
 use crate::auth::{Credentials, ResolveOptions, resolve_credentials};
-use crate::stanza::stanzas_of;
+use crate::stanza::{Stanzas, stanzas_of};
 use crate::{Options, rest, ssh};
 
 /// The limit of one REST exchange, in seconds.
@@ -245,7 +245,13 @@ impl Live {
     /// configuration leaves them out too, so the two can be compared.
     #[must_use]
     pub fn saved_text(&self) -> String {
-        self.text_of(|object| !is_supplied(object))
+        self.saved().text
+    }
+
+    /// [`Self::saved_text`], and the fields that it leaves out.
+    #[must_use]
+    pub fn saved(&self) -> Stanzas {
+        self.written(|object| !is_supplied(object))
     }
 
     /// What was read, as configuration text with the version of the device.
@@ -253,18 +259,20 @@ impl Live {
     /// page that shows it.
     #[must_use]
     pub fn text(&self) -> String {
-        self.text_of(|_| true)
+        self.written(|_| true).text
     }
 
-    fn text_of(&self, wanted: impl Fn(Object<'_>) -> bool) -> String {
-        let mut text = String::new();
+    fn written(&self, wanted: impl Fn(Object<'_>) -> bool) -> Stanzas {
+        let mut all = Stanzas::default();
         if let Some(version) = self.version() {
-            let _ = writeln!(text, "#TMSH-VERSION: {version}\n");
+            let _ = writeln!(all.text, "#TMSH-VERSION: {version}\n");
         }
         for view in self.read.values().flatten() {
-            text += &stanzas_of(view, &wanted).text;
+            let one = stanzas_of(view, &wanted);
+            all.text += &one.text;
+            all.left_out.extend(one.left_out);
         }
-        text
+        all
     }
 
     /// The version that the device gives for itself, if `cm device` was read.
@@ -425,11 +433,7 @@ fn is_administrator(access: &Access) -> bool {
 /// kind that is one word longer.
 fn members(kind: &str) -> Vec<String> {
     let schema = bigip_adaptor::schema();
-    let kinds = || {
-        let kinds = schema.kinds().map(|known| known.kind.as_str());
-        // A block of a client SSL profile, which the catalogue takes for a kind.
-        kinds.filter(|kind| *kind != "ltm profile cert-extension-includes")
-    };
+    let kinds = || schema.kinds().map(|known| known.kind.as_str());
     if kinds().any(|known| known == kind) {
         return vec![kind.to_owned()];
     }
@@ -675,6 +679,30 @@ mod tests {
                 json!([""]),
                 "{fqdn}"
             );
+        }
+    }
+
+    /// A list that the catalogue does not describe has the same value as in a file,
+    /// and is in the text for `validate` and the report.
+    #[test]
+    fn a_rest_list_without_a_description_keeps_each_word() {
+        let kind = "ltm profile client-ssl";
+        let query = r#".ltm.profile[] | [."cert-extension-includes", field_state(., "cert-extension-includes")]"#;
+        for words in [
+            &["basic-constraints", "subject-alternative-name"][..],
+            &["basic-constraints"],
+        ] {
+            let view = canned::rest(
+                kind,
+                &json!({ "name": "c", "fullPath": "/Common/c", "certExtensionIncludes": words }),
+            );
+            assert!(unstructured(&view).is_empty(), "{:?}", unstructured(&view));
+            let line = format!("cert-extension-includes {{ {} }}", words.join(" "));
+            assert!(stanzas_of(&view, |_| true).text.contains(&line));
+            let text = format!("{kind} /Common/c {{\n    {line}\n}}\n");
+            let expected = answer(Err(&text), query);
+            assert_eq!(expected[0][1], "stated");
+            assert_eq!(answer(Ok(view), query), expected);
         }
     }
 

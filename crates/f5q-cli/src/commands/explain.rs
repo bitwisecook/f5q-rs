@@ -260,7 +260,7 @@ fn explain_virtual(model: &Model, vs: &Value) -> Vec<Section> {
     sections.push(("persistence", or_none(persist)));
 
     let mut snat = Vec::new();
-    if let Some(snatpool) = non_empty_str(vs.get("snatpool")) {
+    if let Some(snatpool) = non_empty_str(vs.get("snatpool")).filter(|name| *name != "none") {
         let resolved = model
             .resolve(ExplainKind::SnatPool, snatpool)
             .unwrap_or_else(|| snatpool.to_owned());

@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use bigip_adaptor::CODE;
-use bigip_conf::view_text::{partitions, rooted, tmsh_text};
+use bigip_conf::view_text::{partitions, rooted, tmsh_text, undescribed_list};
 use bigip_conf_tree::objects::{keeps_backslashes, port_number};
 use bigip_conf_tree::parser::helpers::{
     Property, parse_list_block, parse_property_occurrences, unquote,
@@ -387,9 +387,13 @@ impl<'v> Facts<'v> {
         {
             return self.described(object, field, same, state, stanza);
         }
+        let rest = |native: &str, text: &str| {
+            let list = undescribed_list(object.kind().as_str(), name, text);
+            list.map_or_else(|| lines(native, text), |list| Fact::text(&list))
+        };
         if let Some(FieldState::Opaque(text)) = observation.fields.get(name) {
             return match self.reader.carrier {
-                Carrier::Rest => lines(name, text),
+                Carrier::Rest => rest(name, text),
                 Carrier::Tmsh if text.trim() == "none" => Fact::nothing(FieldStatus::Unset),
                 Carrier::Tmsh => Fact::text(&rooted(text, &self.reader.partitions)),
                 Carrier::Text => Fact::text(&Self::unsealed(name, text, stanza)),
@@ -400,7 +404,7 @@ impl<'v> Facts<'v> {
             let reference = format!("{plain}Reference");
             for native in [plain, reference] {
                 if let Some(FieldState::Opaque(text)) = observation.fields.get(&*native) {
-                    return lines(&native, text);
+                    return rest(&native, text);
                 }
             }
         }

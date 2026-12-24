@@ -254,6 +254,16 @@ fn completion_registers_the_installed_name() {
     assert!(!script.contains("_f5-query"), "{script}");
 }
 
+#[test]
+fn explain_takes_none_for_no_snat_pool() {
+    let input = fixtures_dir().join("no-snatpool.conf");
+    for name in ["/Shop/a", "/Shop/b"] {
+        let args = ["explain", "virtual", name, input.to_str().unwrap()];
+        let text = String::from_utf8(run_f5(&args)).unwrap();
+        assert!(!text.contains("snatpool"), "{text}");
+    }
+}
+
 /// BIG-IP merges the two definitions, so the pool and both profiles are in use.
 #[test]
 fn cleanup_keeps_what_a_second_definition_uses() {

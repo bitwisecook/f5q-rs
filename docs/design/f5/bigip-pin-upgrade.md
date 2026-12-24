@@ -10,14 +10,14 @@ A release needs `bigip-control-v2` or later. With a login token, a session of `b
 | --- | --- | --- | --- |
 | bigip-archive-rs | `53438af` (`v0.1.1`) | `e91d7b5` | `bigip-connections-v1.1`, through bigip-conf-rs |
 | bigip-conf-tree-rs | `d537105` (`bigip-tree-v1`) | `cbbff0a` | `bigip-shared-object-v5`, through bigip-conf-rs |
-| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `75cbd5e` | `bigip-shared-object-v5.2` |
+| bigip-conf-rs | `dd7d6a0` (`bigip-deps-v1`) | `846bcab` | `bigip-shared-object-v5.3` |
 | bigip-control-rs | `47800e6` (`bigip-deps-v1`) | `e2c92f66` | `bigip-control-v3` |
 
 `bigip-conf-rs.rev` and `bigip-control-rs.rev` are the only pins in F5Q. `sync-bigip-dependencies.sh` takes the archive and tree revisions from bigip-conf-rs, and ignores the ones that bigip-control-rs names. `bigip-control-v3` names the same ones.
 
 ## Order
 
-1. **bigip-conf-rs.** Done: `bigip-shared-object-v5.2` is `75cbd5e`.
+1. **bigip-conf-rs.** Done: `bigip-shared-object-v5.3` is `846bcab`.
 2. **bigip-control-rs.** Done: `bigip-control-v3` is `e2c92f66`.
 3. **f5q-rs.** Run the checks below from clean siblings, and merge the port.
 4. **bigip-report.** Move its F5Q pin last. It builds F5Q for WebAssembly, so check that target too.

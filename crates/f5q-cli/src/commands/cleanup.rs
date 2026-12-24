@@ -52,6 +52,17 @@ pub fn run_cleanup(
                 "cannot tell what is unused, because these kinds were not read: {users:?}"
             );
         }
+        // A description names no object.
+        let fields: Vec<_> = configuration
+            .left_out
+            .iter()
+            .filter(|field| !field.ends_with(" description"))
+            .collect();
+        if !fields.is_empty() {
+            anyhow::bail!(
+                "cannot tell what is unused, because these fields were not read: {fields:?}"
+            );
+        }
         let view = super::object_view(&configuration.loaded);
         let files = super::view_files(&configuration.loaded);
 

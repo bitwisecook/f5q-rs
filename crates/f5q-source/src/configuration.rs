@@ -18,6 +18,9 @@ pub struct Configuration {
     pub loaded: Vec<LoadedConfig>,
     /// The kinds that the device has, or can have, and that were not read.
     pub unread: Vec<String>,
+    /// `kind field` for each field that the device gave and that the text does
+    /// not hold. The field can name an object that then seems to have no user.
+    pub left_out: Vec<String>,
 }
 
 impl Configuration {
@@ -52,6 +55,7 @@ pub fn configurations(inputs: &[String], options: &Options) -> Result<Configurat
         all.found.push(Configuration {
             loaded,
             unread: Vec::new(),
+            left_out: Vec::new(),
         });
     }
     for input in &remote {
@@ -76,10 +80,17 @@ pub fn configurations(inputs: &[String], options: &Options) -> Result<Configurat
 }
 
 fn read(named: Named) -> Result<Configuration, String> {
-    let (source, extracted_from_ucs, unread) = match named.source {
+    let (source, extracted_from_ucs, unread, left_out) = match named.source {
         Source::Fault(why) => return Err(why),
-        Source::File(input) => (input.source, input.archive.is_some(), Vec::new()),
-        Source::Device(device) => (device.saved_text(), true, device.unread().to_vec()),
+        Source::File(input) => {
+            let from_ucs = input.archive.is_some();
+            (input.source, from_ucs, Vec::new(), Vec::new())
+        }
+        Source::Device(device) => {
+            let saved = device.saved();
+            let left_out = saved.left_out.into_iter().collect();
+            (saved.text, true, device.unread().to_vec(), left_out)
+        }
     };
     let config = parse_bigip_conf(&source, "Common");
     Ok(Configuration {
@@ -90,5 +101,6 @@ fn read(named: Named) -> Result<Configuration, String> {
             config,
         }],
         unread,
+        left_out,
     })
 }
