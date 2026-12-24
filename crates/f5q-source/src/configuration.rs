@@ -11,7 +11,7 @@
 use bigip_conf::input::{LoadedConfig, load_paths};
 use bigip_conf::parser::parse_bigip_conf;
 
-use crate::{Named, Options, Source, is_remote, open};
+use crate::{Named, Options, Source, is_remote, load_devices, open};
 
 /// One configuration.
 pub struct Configuration {
@@ -55,7 +55,9 @@ pub fn configurations(inputs: &[String], options: &Options) -> Result<Configurat
         });
     }
     for input in &remote {
-        for named in open(input, false, options)? {
+        let mut opened = open(input, false, options)?;
+        load_devices(&mut opened);
+        for named in opened {
             let (uri, member) = (named.uri.clone(), named.name.is_some());
             all.estate |= member;
             match read(named) {
@@ -77,10 +79,7 @@ fn read(named: Named) -> Result<Configuration, String> {
     let (source, extracted_from_ucs, unread) = match named.source {
         Source::Fault(why) => return Err(why),
         Source::File(input) => (input.source, input.archive.is_some(), Vec::new()),
-        Source::Device(mut device) => {
-            device.load_configuration()?;
-            (device.saved_text(), true, device.unread().to_vec())
-        }
+        Source::Device(device) => (device.saved_text(), true, device.unread().to_vec()),
     };
     let config = parse_bigip_conf(&source, "Common");
     Ok(Configuration {

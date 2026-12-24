@@ -19,8 +19,10 @@ use std::env;
 use std::io::Write;
 use std::path::PathBuf;
 
+use crate::estate::{self, ESTATE};
+
 /// A fully resolved set of device credentials.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Credentials {
     pub host: String,
     pub user: String,
@@ -28,6 +30,15 @@ pub struct Credentials {
     pub port: u16,
     /// The SSH port used by the `ssh` / `auto` fetch transports.
     pub ssh_port: u16,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("host", &self.host)
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The XDG config directory holding `hosts.toml` (`$XDG_CONFIG_HOME/f5` or
@@ -72,6 +83,10 @@ fn load_hosts_config() -> BTreeMap<String, AliasEntry> {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return BTreeMap::new();
     };
+    parse_hosts(&text)
+}
+
+fn parse_hosts(text: &str) -> BTreeMap<String, AliasEntry> {
     let mut hosts: BTreeMap<String, AliasEntry> = BTreeMap::new();
     let mut current: Option<String> = None;
     for raw in text.lines() {
@@ -81,9 +96,11 @@ fn load_hosts_config() -> BTreeMap<String, AliasEntry> {
         }
         if let Some(rest) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             // Expect `hosts.<alias>`; ignore anything else.
-            let parts: Vec<&str> = rest.split('.').collect();
-            if parts.len() == 2 && parts[0].trim() == "hosts" {
-                let alias = unquote(parts[1].trim());
+            // An address needs quotes, because it has dots.
+            let alias = rest.trim().strip_prefix("hosts.").map(str::trim);
+            let quoted = |alias: &str| alias.starts_with(['"', '\'']);
+            if let Some(alias) = alias.filter(|alias| quoted(alias) || !alias.contains('.')) {
+                let alias = unquote(alias);
                 current = Some(alias.clone());
                 hosts.entry(alias).or_default();
             } else {
@@ -112,9 +129,24 @@ fn unquote(s: &str) -> String {
     s.to_owned()
 }
 
+/// The entry of a host, or else the one of the name of the device.
+fn entry_of(
+    config: &BTreeMap<String, AliasEntry>,
+    host: Option<&str>,
+    name: Option<&str>,
+) -> AliasEntry {
+    let keys = [host, name].into_iter().flatten();
+    let mut entries = keys.filter_map(|key| config.get(key));
+    entries.next().cloned().unwrap_or_default()
+}
+
 /// Options threaded into [`resolve_credentials`].
+#[derive(Default)]
 pub struct ResolveOptions<'a> {
     pub host: Option<&'a str>,
+    /// The name of the device in an estate. Its entry counts if the host has
+    /// none.
+    pub name: Option<&'a str>,
     pub user: Option<&'a str>,
     pub password: Option<&'a str>,
     pub port: Option<u16>,
@@ -122,21 +154,37 @@ pub struct ResolveOptions<'a> {
     pub interactive: bool,
 }
 
-/// Resolve a complete [`Credentials`] from layered sources.
+/// Resolve a complete [`Credentials`] from layered sources. A host of the form
+/// `estate:FILE#NAME` is the device with that name in an estate definition,
+/// and an option given here replaces what the definition says.
 ///
 /// # Errors
 /// Returns the exact error strings (`"no host configured (set --host or
 /// F5_HOST)"`, etc.) when a required field cannot be resolved non-interactively,
 /// or an I/O message when an interactive prompt fails.
 pub fn resolve_credentials(opts: &ResolveOptions) -> Result<Credentials, String> {
+    let host = opts.host.map(str::to_owned);
+    let host = host.or_else(|| env::var("F5_HOST").ok());
+    let Some(path) = host.as_deref().and_then(|host| host.strip_prefix(ESTATE)) else {
+        return resolve(opts);
+    };
+    let device = estate::reach(path)?;
+    resolve(&ResolveOptions {
+        host: Some(&device.host),
+        name: Some(&device.name),
+        user: opts.user.or(device.user.as_deref()),
+        password: opts.password,
+        port: opts.port.or(device.port),
+        ssh_port: opts.ssh_port.or(device.ssh_port),
+        interactive: opts.interactive,
+    })
+}
+
+fn resolve(opts: &ResolveOptions) -> Result<Credentials, String> {
     let config = load_hosts_config();
 
     // Look up alias entry if *host* matches a configured alias.
-    let mut alias_entry: AliasEntry = opts
-        .host
-        .and_then(|h| config.get(h))
-        .cloned()
-        .unwrap_or_default();
+    let mut alias_entry = entry_of(&config, opts.host, opts.name);
 
     let pick = |entry: &AliasEntry, field: &str, env_name: &str| -> Option<String> {
         if let Some(v) = env::var(env_name).ok().filter(|v| !v.is_empty()) {
@@ -241,4 +289,33 @@ fn prompt_line(prompt: &str) -> Result<String, String> {
         .read_line(&mut line)
         .map_err(|e| e.to_string())?;
     Ok(line.trim().to_owned())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn a_device_of_an_estate_has_its_own_entry() {
+        let config = parse_hosts(
+            "[hosts.lb-a]\nuser = \"reader\"\n[hosts.\"192.0.2.2\"]\nuser = \"admin\"\n[other]\nuser = x",
+        );
+        assert_eq!(config.len(), 2);
+        let user = |host, name| entry_of(&config, Some(host), Some(name)).remove("user");
+        assert_eq!(user("192.0.2.1", "lb-a").as_deref(), Some("reader"));
+        assert_eq!(user("192.0.2.2", "lb-a").as_deref(), Some("admin"));
+        assert_eq!(user("192.0.2.3", "lb-c"), None);
+    }
+
+    #[test]
+    fn a_message_never_has_the_password() {
+        let credentials = Credentials {
+            host: "192.0.2.1".to_owned(),
+            user: "admin".to_owned(),
+            password: "not-for-a-log".to_owned(),
+            port: 443,
+            ssh_port: 22,
+        };
+        assert!(!format!("{credentials:?}").contains("not-for-a-log"));
+    }
 }

@@ -53,6 +53,8 @@ cargo test --locked --workspace --all-features
 
 | Package | Purpose | Dependencies |
 | --- | --- | --- |
+| `f5q-source` | Open a file, an archive, a device or an estate for a tool. [How the F5 tools name and open their sources](docs/design/f5/f5-sources.md) describes the inputs. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for devices and estates. |
+| `f5q-fixture` | Give tests a loopback BIG-IP over REST and SSH, and archives of the same configuration. | None |
 | `f5q-query` | Parse and evaluate F5Q. Disable default features for editor or WASM hosts. Enable `x509` for offline certificate inspection. | [bigip-conf-rs](https://github.com/bitwisecook/bigip-conf-rs) for configuration and [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) for Tcl semantics. |
 | `f5q-cli` | The `f5-query` executable. Disable default features to embed the offline flow explanation API. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for managed appliance operations, config libraries for files and archives, and Tcl libraries for iRules analysis. |
 

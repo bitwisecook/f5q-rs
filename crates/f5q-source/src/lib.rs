@@ -18,11 +18,16 @@ pub mod stanza;
 #[cfg(test)]
 mod canned;
 
+use std::panic::resume_unwind;
+
 use bigip_conf::input::PassphraseOptions;
 
 use estate::ESTATE;
 use input::{Input, read_input};
 use live::{Live, is_live};
+
+/// Each device has its own connections, so this limits the load of this computer.
+const DEVICES_AT_A_TIME: usize = 8;
 
 /// How to reach the devices and open the archives.
 #[derive(Clone, Debug, Default)]
@@ -46,6 +51,38 @@ pub struct Named {
     /// The name of the device in its estate.
     pub name: Option<String>,
     pub source: Source,
+}
+
+/// Reads the whole configuration of each device, several devices at a time. A
+/// device that cannot be read becomes a [`Source::Fault`].
+pub fn load_devices(all: &mut [Named]) {
+    let mut devices: Vec<_> = all
+        .iter_mut()
+        .filter(|named| matches!(named.source, Source::Device(_)))
+        .collect();
+    for some in devices.chunks_mut(DEVICES_AT_A_TIME) {
+        std::thread::scope(|scope| {
+            let reads: Vec<_> = some
+                .iter_mut()
+                .filter_map(|named| match &mut named.source {
+                    Source::Device(device) => Some(scope.spawn(|| device.load_configuration())),
+                    _ => None,
+                })
+                .collect();
+            let results: Vec<_> = reads
+                .into_iter()
+                .map(|read| read.join().unwrap_or_else(|panic| resume_unwind(panic)))
+                .collect();
+            results
+        })
+        .into_iter()
+        .zip(some)
+        .for_each(|(result, named)| {
+            if let Err(why) = result {
+                named.source = Source::Fault(why);
+            }
+        });
+    }
 }
 
 /// Whether an input is a device or an estate, and not a file.

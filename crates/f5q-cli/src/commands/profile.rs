@@ -186,6 +186,7 @@ fn is_source(code: &FieldState, local: &str) -> bool {
 fn credentials(connection: &ProfileConnection) -> anyhow::Result<Credentials> {
     resolve_credentials(&ResolveOptions {
         host: connection.host.as_deref(),
+        name: None,
         user: connection.user.as_deref(),
         password: None,
         port: connection.port,

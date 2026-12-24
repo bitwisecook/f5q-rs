@@ -32,22 +32,8 @@ pub const ESTATE: &str = "estate:";
 /// # Errors
 /// The file cannot be read, is not a definition, or has no BIG-IP.
 pub fn open(path: &str, options: &Options) -> Result<Vec<Named>, String> {
-    let (path, only) = match path.rsplit_once('#') {
-        Some((file, name)) if !Path::new(path).exists() => (file, Some(name)),
-        _ => (path, None),
-    };
-    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let (path, members) = read(path)?;
     let directory = Path::new(path).parent().unwrap_or(Path::new(""));
-    let mut members = members(&text).map_err(|error| format!("{path}: {error}"))?;
-    if members.is_empty() {
-        return Err(format!("{path}: the estate has no BIG-IP device"));
-    }
-    if let Some(only) = only {
-        members.retain(|member| member.name == only);
-        if members.is_empty() {
-            return Err(format!("{path}: the estate has no BIG-IP device {only}"));
-        }
-    }
     let named = members.into_iter().map(|member| {
         let source = member
             .open(directory, options)
@@ -59,6 +45,59 @@ pub fn open(path: &str, options: &Options) -> Result<Vec<Named>, String> {
         }
     });
     Ok(named.collect())
+}
+
+/// How to reach one device of the definition.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reach {
+    pub name: String,
+    pub host: String,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub ssh_port: Option<u16>,
+}
+
+/// The one device that `FILE#NAME` names, for a command that logs in to it.
+pub(crate) fn reach(path: &str) -> Result<Reach, String> {
+    let (path, members) = read(path)?;
+    let [member] = members.as_slice() else {
+        return Err(format!(
+            "{path}: the estate has more than one device. Add #NAME to choose it"
+        ));
+    };
+    let named = |error| format!("{path}: {}: {error}", member.name);
+    if member.label("archive").is_some() {
+        return Err(named(
+            "this is an archive, and not a live device".to_owned(),
+        ));
+    }
+    Ok(Reach {
+        name: member.name.clone(),
+        host: member.host().map_err(named)?.to_owned(),
+        user: member.label("user").map(str::to_owned),
+        port: member.port("port").map_err(named)?,
+        ssh_port: member.port("ssh-port").map_err(named)?,
+    })
+}
+
+/// The path of the file, and the devices that `FILE` or `FILE#NAME` names.
+fn read(path: &str) -> Result<(&str, Vec<Member>), String> {
+    let (path, only) = match path.rsplit_once('#') {
+        Some((file, name)) if !Path::new(path).exists() => (file, Some(name)),
+        _ => (path, None),
+    };
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let mut members = members(&text).map_err(|error| format!("{path}: {error}"))?;
+    if members.is_empty() {
+        return Err(format!("{path}: the estate has no BIG-IP device"));
+    }
+    if let Some(only) = only {
+        members.retain(|member| member.name == only);
+        if members.is_empty() {
+            return Err(format!("{path}: the estate has no BIG-IP device {only}"));
+        }
+    }
+    Ok((path, members))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -103,32 +142,35 @@ fn given<T>(field: Option<&Field<T>>) -> Option<&T> {
 }
 
 impl Member {
+    fn label(&self, name: &str) -> Option<&str> {
+        self.labels.get(name).map(String::as_str)
+    }
+
+    fn host(&self) -> Result<&str, String> {
+        let host = self.address.as_deref();
+        host.ok_or_else(|| "the device needs -address, or the label archive".to_owned())
+    }
+
+    fn port(&self, name: &str) -> Result<Option<u16>, String> {
+        let invalid = |port| format!("{name} {port} is not a port");
+        self.label(name)
+            .map(|port| port.parse().map_err(|_| invalid(port)))
+            .transpose()
+    }
+
     fn open(&self, directory: &Path, options: &Options) -> Result<Source, String> {
-        let label = |name: &str| self.labels.get(name).map(String::as_str);
-        if let Some(archive) = label("archive") {
+        if let Some(archive) = self.label("archive") {
             let path = directory.join(archive);
             return read_input(&path.to_string_lossy(), false, &options.passphrase)
                 .map(Source::File)
                 .map_err(|error| error.to_string());
         }
-        let host = self
-            .address
-            .as_deref()
-            .ok_or("the device needs -address, or the label archive")?;
-        let port = |name| {
-            label(name)
-                .map(|port| {
-                    port.parse()
-                        .map_err(|_| format!("{name} {port} is not a port"))
-                })
-                .transpose()
-        };
         let address = Address {
-            carriers: Address::carriers(label("connect").unwrap_or("rest tmsh"))?,
-            user: label("user"),
-            host,
-            port: port("port")?,
-            ssh_port: port("ssh-port")?,
+            carriers: Address::carriers(self.label("connect").unwrap_or("rest tmsh"))?,
+            user: self.label("user"),
+            host: self.host()?,
+            port: self.port("port")?,
+            ssh_port: self.port("ssh-port")?,
         };
         Live::connect(&self.name, &address, options).map(|live| Source::Device(Box::new(live)))
     }
@@ -148,6 +190,30 @@ mod tests {
         assert_eq!(names, ["a", "b"]);
         assert_eq!(found[0].labels["user"], "reader");
         assert_eq!(found[0].labels["connect"], "tmsh");
+    }
+
+    #[test]
+    fn a_command_reaches_one_live_device() {
+        let path = std::env::temp_dir().join(format!("f5q-reach-{}.tcl", std::process::id()));
+        let text = "estate shops\nsite east -labels {user reader port 8443} {\n    \
+             device a -address 192.0.2.1 -labels {ssh-port 2222}\n}\n\
+             device b -labels {archive b.ucs}\n";
+        std::fs::write(&path, text).unwrap();
+        let file = path.to_str().unwrap();
+        let one = reach(&format!("{file}#a"));
+        let several = reach(file).unwrap_err();
+        let archive = reach(&format!("{file}#b")).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        let expected = Reach {
+            name: "a".to_owned(),
+            host: "192.0.2.1".to_owned(),
+            user: Some("reader".to_owned()),
+            port: Some(8443),
+            ssh_port: Some(2222),
+        };
+        assert_eq!(one, Ok(expected));
+        assert!(several.contains("Add #NAME"), "{several}");
+        assert!(archive.contains("b: this is an archive"), "{archive}");
     }
 
     #[test]

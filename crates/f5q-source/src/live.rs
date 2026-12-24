@@ -139,7 +139,7 @@ impl<'a> Address<'a> {
     }
 }
 
-type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool>>;
+type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool + Send>>;
 
 /// One device, and the views of each kind that was read from it.
 #[derive(Debug)]
@@ -176,6 +176,7 @@ impl Live {
     ) -> Result<Self, String> {
         let credentials = resolve_credentials(&ResolveOptions {
             host: Some(address.host),
+            name: Some(name),
             user: address.user,
             password: None,
             port: address.port,
@@ -377,7 +378,7 @@ fn open_device(
         authority: name.into(),
     };
     let mut drivers: Vec<Driver> = Vec::new();
-    let mut readers: Vec<Box<dyn Fn() -> Result<Access, Problem>>> = Vec::new();
+    let mut readers: Vec<Box<dyn Fn() -> Result<Access, Problem> + Send>> = Vec::new();
     for carrier in carriers {
         let account = account.clone();
         match carrier {

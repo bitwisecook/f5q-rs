@@ -36,6 +36,7 @@ pub struct PullArgs<'a> {
 pub fn run_pull(args: &PullArgs) -> u8 {
     let creds = match resolve_credentials(&ResolveOptions {
         host: args.host,
+        name: None,
         user: args.user,
         password: args.password,
         port: args.port,

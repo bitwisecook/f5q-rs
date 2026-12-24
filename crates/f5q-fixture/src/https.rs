@@ -118,6 +118,10 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
     let Some(path) = request.strip_prefix("GET /mgmt/tm/") else {
         return failure(400, "Fixture: not a request that it answers.");
     };
+    // An object of the fixture is the whole reply to the request with its query.
+    if collections[path].is_object() {
+        return (200, collections[path].clone());
+    }
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let expand = query.contains("expandSubcollections=true");
     if let Some(items) = collections[path].as_array() {
