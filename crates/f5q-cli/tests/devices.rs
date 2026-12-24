@@ -155,6 +155,17 @@ fn a_diff_shows_objects_and_not_positions() {
 }
 
 #[test]
+fn quotation_marks_are_no_difference() {
+    let estate = Estate::start("quoted", "");
+    for (name, port) in [("plain", "*:*"), ("quoted", "\"*:*\"")] {
+        let text = format!("ltm monitor http /Shop/m {{\n    destination {port}\n}}\n");
+        std::fs::write(estate.directory.join(name), text).unwrap();
+    }
+    let run = estate.run(&["diff", "plain", "quoted"]);
+    assert_eq!(run.code, 0, "{}", run.stdout);
+}
+
+#[test]
 fn a_name_chooses_one_device_of_an_estate() {
     let estate = Estate::start("one", "");
     for name in ["lb-a", "lb-b", "lb-c"] {
@@ -164,6 +175,14 @@ fn a_name_chooses_one_device_of_an_estate() {
             assert_eq!(names(&diff[change], "fullPath"), [""; 0], "{name}: {diff}");
         }
     }
+    // F5Q does not read a partition from a device, so it cannot compare it.
+    let saved = std::fs::read_to_string(estate.directory.join("bigip.conf")).unwrap();
+    let more = format!("auth partition Shop {{ }}\n{saved}");
+    std::fs::write(estate.directory.join("saved.conf"), more).unwrap();
+    let run = estate.run(&["diff", "saved.conf", "estate:shops.tcl#lb-a"]);
+    assert!(!run.stdout.contains("[generic] Shop"), "{}", run.stdout);
+    let note = "not compared, because F5Q does not read them from a device: auth partition";
+    assert!(run.stderr.contains(note), "{}", run.stderr);
     let run = estate.run(&["diff", "bigip.conf", "estate:shops.tcl"]);
     assert_eq!(run.code, 2, "{}", run.stdout);
     assert!(run.stderr.contains("Add #NAME"), "{}", run.stderr);

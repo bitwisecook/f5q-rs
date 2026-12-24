@@ -52,11 +52,10 @@ pub fn run_cleanup(
                 "cannot tell what is unused, because these kinds were not read: {users:?}"
             );
         }
-        // A description names no object.
         let fields: Vec<_> = configuration
             .left_out
             .iter()
-            .filter(|field| !field.ends_with(" description"))
+            .filter(|field| can_name_a_user(field))
             .collect();
         if !fields.is_empty() {
             anyhow::bail!(
@@ -94,4 +93,41 @@ fn can_use(kind: &str) -> bool {
     reference_edges_from(kind)
         .flat_map(|edge| edge.to_kinds)
         .any(|target| target.starts_with("ltm_") || target.starts_with("gtm_"))
+}
+
+/// Whether what was left out, `kind` or `kind field`, can hide the use of an
+/// object that a cleanup deletes. A description names no object.
+fn can_name_a_user(left_out: &str) -> bool {
+    if registry_kind(&Kind::new(left_out)).is_some() {
+        return can_use(left_out);
+    }
+    match left_out.rsplit_once(' ') {
+        Some((_, "description")) => false,
+        Some((kind, _)) => can_use(kind),
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::can_name_a_user;
+
+    #[test]
+    fn only_a_field_that_can_name_an_object_stops_a_cleanup() {
+        for harmless in [
+            "sys dns",
+            "sys dns name-servers",
+            "sys ntp",
+            "sys snmp",
+            "sys global-settings",
+            "auth password-policy",
+            "ltm persistence global-settings",
+            "ltm virtual description",
+        ] {
+            assert!(!can_name_a_user(harmless), "{harmless}");
+        }
+        for user in ["ltm virtual", "ltm virtual rules", "new kind", "new"] {
+            assert!(can_name_a_user(user), "{user}");
+        }
+    }
 }

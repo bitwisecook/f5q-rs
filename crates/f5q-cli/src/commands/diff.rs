@@ -75,7 +75,7 @@ fn table_to_kind(table: &str) -> Option<&'static str> {
 /// `kind -> {full_path: canonical-fields}`.
 type Inventories = BTreeMap<String, BTreeMap<String, Value>>;
 
-fn kind_inventories(cfg: &BigipConfig) -> Inventories {
+fn kind_inventories(cfg: &BigipConfig, skip: &mut impl FnMut(&str) -> bool) -> Inventories {
     let mut inv: Inventories = BTreeMap::new();
     // All typed kinds are always present (possibly empty).
     for kind in [
@@ -105,6 +105,9 @@ fn kind_inventories(cfg: &BigipConfig) -> Inventories {
     let generic = inv.get_mut("generic").unwrap();
     for (_key, obj) in &cfg.generic_objects {
         if specialised.contains(&(obj.module.as_str(), obj.object_type.as_str())) {
+            continue;
+        }
+        if skip(&format!("{} {}", obj.module, obj.object_type)) {
             continue;
         }
         generic.insert(obj.identifier.clone(), obj.canon_fields());
@@ -152,8 +155,23 @@ pub fn run_diff(
     output: Option<&Path>,
     sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let a_inv = read_inventories(before_path, sources)?;
-    let b_inv = read_inventories(after_path, sources)?;
+    let mut unread = BTreeSet::new();
+    let device = [before_path, after_path]
+        .iter()
+        .any(|path| f5q_source::is_remote(&path.to_string_lossy()));
+    let mut skip = |kind: &str| {
+        let skipped = device && !f5q_source::live::is_read(kind);
+        if skipped {
+            unread.insert(kind.to_owned());
+        }
+        skipped
+    };
+    let a_inv = read_inventories(before_path, sources, &mut skip)?;
+    let b_inv = read_inventories(after_path, sources, &mut skip)?;
+    if !unread.is_empty() {
+        let kinds = unread.into_iter().collect::<Vec<_>>().join(", ");
+        eprintln!("warning: not compared, because F5Q does not read them from a device: {kinds}");
+    }
 
     let mut added: Vec<ObjectChange> = Vec::new();
     let mut removed: Vec<ObjectChange> = Vec::new();
@@ -234,12 +252,17 @@ pub fn run_diff(
 }
 
 /// Reads the objects of a configuration.
-fn read_inventories(path: &Path, sources: &crate::cli::SourceArgs) -> anyhow::Result<Inventories> {
+/// It leaves out the kinds that `skip` accepts.
+fn read_inventories(
+    path: &Path,
+    sources: &crate::cli::SourceArgs,
+    skip: &mut impl FnMut(&str) -> bool,
+) -> anyhow::Result<Inventories> {
     let source = super::answer::read_one_path(path, sources)?;
     // Accept tmsh-script input as well as SCF so `tmsh create/modify` headers
     // compare against the same objects, not `tmsh`-module generics.
     let text = crate::commands::scf::to_scf(&source);
-    let mut inventories = kind_inventories(&parse_bigip_conf(&text, "Common"));
+    let mut inventories = kind_inventories(&parse_bigip_conf(&text, "Common"), skip);
     for object in inventories.values_mut().flat_map(BTreeMap::values_mut) {
         offsets_to_text(object, &text);
     }
@@ -316,7 +339,13 @@ fn py_str(val: &Value) -> String {
         Value::Null => "None".to_owned(),
         Value::Bool(true) => "True".to_owned(),
         Value::Bool(false) => "False".to_owned(),
-        Value::String(s) => s.clone(),
+        // `*:*` and `"*:*"` are the same word.
+        Value::String(s) => s
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .filter(|s| !s.contains(['"', '\\']))
+            .unwrap_or(s)
+            .to_owned(),
         Value::Number(n) => n.to_string(),
         other => other.to_string(),
     }

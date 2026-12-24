@@ -48,6 +48,15 @@ const UNPROJECTED: [&str; 14] = [
     "sys snmp",
 ];
 
+/// Whether [`Live::load_configuration`] reads objects of this kind.
+#[must_use]
+pub fn is_read(kind: &str) -> bool {
+    projection::kinds().chain(UNPROJECTED).any(|known| {
+        let rest = kind.strip_prefix(known);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carrier {
     Rest,
