@@ -40,11 +40,10 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use bigip_archive::read_ucs_member;
-use bigip_conf::input::{read_path, resolve_passphrase};
+use bigip_conf::input::{PathError, read_source, resolve_passphrase};
 use f5q_query::objects::Supplied;
 use f5q_query::value::Value;
-use f5q_query::{QueryError, QueryOptions, QueryResult, output, run_query};
+use f5q_query::{QueryError, QueryOptions, QueryResult, TokenKind, output, run_query, tokenise};
 
 use super::input::read_input;
 use super::live::{self, Live};
@@ -52,53 +51,54 @@ use crate::cli::FormatArgs;
 
 use tcl_cli_support::difflib;
 
-/// Percent-decode a URI component (the inverse of the `file_uri` encoder in
-/// `bigip-archive`), so a `config_uri` round-trips back to the on-disk path.
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    let hex = |b: u8| -> Option<u8> {
-        match b {
-            b'0'..=b'9' => Some(b - b'0'),
-            b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
-            _ => None,
-        }
-    };
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push(h * 16 + l);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Resolve a `config_uri` to a local path, accepting `file://` and bare paths.
-/// Returns `None` for a non-file scheme.
+/// Resolve the config provider's local file URI or an already native path.
 pub(super) fn ucs_uri_to_path(config_uri: &str) -> Option<String> {
-    if let Some(rest) = config_uri.strip_prefix("file://") {
-        // Strip an optional `//netloc`; the path starts at the first `/`.
-        let path = rest.find('/').map_or(rest, |i| &rest[i..]);
-        Some(percent_decode(path))
+    use tcl_source_store::file_uri::{FileUriPathPurpose, to_path};
+
+    let file_scheme = config_uri
+        .split_once(':')
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"));
+    if file_scheme {
+        to_path(config_uri, FileUriPathPurpose::NativeFile)
+            .ok()?
+            .into_os_string()
+            .into_string()
+            .ok()
     } else if config_uri.contains("://") {
         None
     } else {
-        Some(percent_decode(config_uri))
+        Some(config_uri.to_owned())
     }
 }
+
+#[derive(Default)]
+struct QueryProviderSources {
+    entries: Vec<bigip_archive::UcsFileEntry>,
+    members: Vec<bigip_archive::UcsMemberSource>,
+    errors: Vec<bigip_archive::UcsError>,
+}
+
+impl QueryProviderSources {
+    fn require_faithful(&self) -> Result<(), bigip_archive::UcsError> {
+        if let Some(error) = self.errors.first() {
+            return Err(bigip_archive::UcsError(error.to_string()));
+        }
+        for entry in &self.entries {
+            entry.require_faithful_path()?;
+        }
+        for member in &self.members {
+            member.require_faithful()?;
+        }
+        Ok(())
+    }
+}
+
+type ProviderSources = std::rc::Rc<std::cell::RefCell<QueryProviderSources>>;
 
 /// Build the `ucs_cert` reader the query engine injects: map a cert object's
 /// `config_uri` + filestore `cache-path` to an `x509_parse`-shaped value,
 /// reading the PEM out of the (possibly encrypted) UCS.
-fn make_ucs_cert_reader() -> f5q_query::eval::UcsCertReader {
+fn make_ucs_cert_reader(sources: ProviderSources) -> f5q_query::eval::UcsCertReader {
     let opts = crate::cli::PassphraseArgs::default().to_options();
     std::rc::Rc::new(
         move |config_uri: &str, cache_path: &str| -> Result<Value, QueryError> {
@@ -111,22 +111,35 @@ fn make_ucs_cert_reader() -> f5q_query::eval::UcsCertReader {
                 QueryError::builtin(format!("ucs_cert: cannot read UCS {path}: {e}"))
             })?;
             let provider = || resolve_passphrase(&opts);
-            let pem = read_ucs_member(&raw, cache_path, &provider, &path).map_err(|e| {
-                QueryError::builtin(format!(
-                    "ucs_cert: {cache_path} not found in {path} ({e}) \
+            let pem = bigip_archive::read_ucs_member_source(&raw, cache_path, &provider, &path)
+                .map_err(|e| {
+                    QueryError::builtin(format!(
+                        "ucs_cert: {cache_path} not found in {path} ({e}) \
                  (a plain bigip.conf has no filestore — read the UCS itself)"
-                ))
-            })?;
-            let pem_str = String::from_utf8_lossy(&pem);
+                    ))
+                })?;
+            let pem_str = String::from_utf8_lossy(pem.bytes()).into_owned();
+            sources.borrow_mut().members.push(pem);
             f5q_query::probes::x509_parse(&pem_str)
         },
     )
 }
 
-/// Build the `files` / `file` / `glob` / `grep` reader the query engine injects:
-/// enumerate a source's forensic UCS members (metadata) or read one member's
-/// content, decrypting the archive as needed with the shared passphrase.
-fn make_files_reader() -> f5q_query::eval::FilesReader {
+/// Wire metadata comes from the selected original archive entry.
+fn file_entry_fields(entry: &bigip_archive::UcsFileEntry) -> [(String, Value); 4] {
+    [
+        ("path".to_owned(), Value::Str(entry.path.clone())),
+        (
+            "size".to_owned(),
+            Value::Int(i64::try_from(entry.size).unwrap_or(i64::MAX)),
+        ),
+        ("sha256".to_owned(), Value::Str(entry.sha256.clone())),
+        ("is_text".to_owned(), Value::Bool(entry.is_text)),
+    ]
+}
+
+/// Enumerate forensic members or read an explicit member under the UCS owner.
+fn make_files_reader(sources: ProviderSources) -> f5q_query::eval::FilesReader {
     use bigip_archive::{MemberScope, list_ucs_members};
     use f5q_query::eval::FileOp;
 
@@ -151,25 +164,48 @@ fn make_files_reader() -> f5q_query::eval::FilesReader {
                         ))
                     })?;
                     let list = entries
-                        .into_iter()
-                        .map(|e| {
-                            Value::object([
-                                ("path".to_owned(), Value::Str(e.path)),
-                                (
-                                    "size".to_owned(),
-                                    Value::Int(i64::try_from(e.size).unwrap_or(i64::MAX)),
-                                ),
-                                ("sha256".to_owned(), Value::Str(e.sha256)),
-                                ("is_text".to_owned(), Value::Bool(e.is_text)),
-                            ])
-                        })
+                        .iter()
+                        .map(|entry| Value::object(file_entry_fields(entry)))
                         .collect();
+                    sources.borrow_mut().entries.extend(entries);
                     Ok(Value::List(list))
                 }
-                FileOp::Content(member) => match read_ucs_member(&raw, member, &provider, &path) {
-                    Ok(bytes) => Ok(Value::Str(String::from_utf8_lossy(&bytes).into_owned())),
-                    Err(_) => Ok(Value::Null),
-                },
+                FileOp::Exact(member_path) => {
+                    let member = bigip_archive::find_exact_ucs_member_source(
+                        &raw,
+                        member_path,
+                        &provider,
+                        &path,
+                    )
+                    .map_err(|error| QueryError::builtin(format!("file: {path}: {error}")))?;
+                    let Some(member) = member else {
+                        return Ok(Value::Null);
+                    };
+                    let entry = member.file_entry();
+                    let content = Value::Str(String::from_utf8_lossy(member.bytes()).into_owned());
+                    let value = Value::object(
+                        file_entry_fields(&entry)
+                            .into_iter()
+                            .chain(std::iter::once(("content".to_owned(), content))),
+                    );
+                    sources.borrow_mut().members.push(member);
+                    Ok(value)
+                }
+                FileOp::Content(member) => {
+                    match bigip_archive::find_ucs_member_source(&raw, member, &provider, &path) {
+                        Ok(Some(member)) => {
+                            let value =
+                                Value::Str(String::from_utf8_lossy(member.bytes()).into_owned());
+                            sources.borrow_mut().members.push(member);
+                            Ok(value)
+                        }
+                        Ok(None) => Ok(Value::Null),
+                        Err(error) => {
+                            sources.borrow_mut().errors.push(error);
+                            Ok(Value::Null)
+                        }
+                    }
+                }
             }
         },
     )
@@ -222,19 +258,33 @@ impl OutputModeFlags {
     }
 }
 
+/// Whether `name` is exactly one variable identifier in the query DSL.
+fn is_query_binding_identifier(name: &str) -> bool {
+    let source = format!("${name}");
+    let Ok(tokens) = tokenise(&source) else {
+        return false;
+    };
+    matches!(
+        tokens.as_slice(),
+        [name_token, eof_token]
+            if name_token.kind == TokenKind::DollarIdent
+                && name_token.value == f5q_query::LitValue::Str(name.to_owned())
+                && eof_token.kind == TokenKind::Eof
+    )
+}
+
 /// Parse `--name NAME=PATH` bindings into a `name -> path` map, validating the
 /// identifier and that the path was supplied as a positional input.
 fn parse_name_bindings(
     raw: &[String],
     paths: &[String],
 ) -> Result<std::collections::HashMap<String, String>, String> {
-    let name_re = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_-]*$").expect("valid regex");
     let mut bindings = std::collections::HashMap::new();
     for entry in raw {
         let Some((nm, pth)) = entry.split_once('=') else {
             return Err(format!("--name expects NAME=PATH (got '{entry}')"));
         };
-        if !name_re.is_match(nm) {
+        if !is_query_binding_identifier(nm) {
             return Err(format!(
                 "--name '{entry}': '{nm}' is not a valid DSL identifier \
                  (letters, digits, '_', '-'; cannot start with a digit)"
@@ -315,14 +365,13 @@ fn parse_input_bindings(
     flag: &str,
     allow_csv_headers: bool,
 ) -> Result<Vec<InputBinding>, String> {
-    let name_re = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_-]*$").expect("valid regex");
     let mut bindings: Vec<InputBinding> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for entry in raw {
         let Some((nm, pth)) = entry.split_once('=') else {
             return Err(format!("{flag} expects NAME=PATH (got '{entry}')"));
         };
-        if !name_re.is_match(nm) {
+        if !is_query_binding_identifier(nm) {
             return Err(format!(
                 "{flag} '{entry}': '{nm}' is not a valid DSL identifier \
                  (letters, digits, '_', '-'; cannot start with a digit)"
@@ -389,7 +438,6 @@ fn split_csv_path_headers(
 /// `(kind, name, path)` entries. KIND is validated against the registry by
 /// the caller.
 fn parse_custom_input_bindings(raw: &[String]) -> Result<Vec<(String, String, String)>, String> {
-    let name_re = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_-]*$").expect("valid regex");
     let mut entries: Vec<(String, String, String)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     // clap delivers the two-value `--input` flag as a flat list of pairs.
@@ -410,7 +458,7 @@ fn parse_custom_input_bindings(raw: &[String]) -> Result<Vec<(String, String, St
                 "--input {kind} expects NAME=PATH (got '{binding}')"
             ));
         };
-        if !name_re.is_match(nm) {
+        if !is_query_binding_identifier(nm) {
             return Err(format!(
                 "--input {kind} '{binding}': '{nm}' is not a valid DSL \
                  identifier (letters, digits, '_', '-'; cannot start with a digit)"
@@ -454,6 +502,11 @@ fn parse_input_args(args: &InputArgs) -> Result<ParsedInputArgs, String> {
     })
 }
 
+struct LoadedSideInputs {
+    inputs: Vec<f5q_query::SideInput>,
+    faithful: Vec<Result<(), PathError>>,
+}
+
 /// Read each side-input file and build the `$NAME`-bound [`SideInput`]s.
 ///
 /// Each binding reads its file, collides-checks the URI against positional
@@ -464,8 +517,9 @@ fn load_side_inputs(
     parsed: &ParsedInputArgs,
     path_for_uri: &[(String, String)],
     opts: &bigip_conf::input::PassphraseOptions,
-) -> Result<Vec<f5q_query::SideInput>, (String, u8)> {
+) -> Result<LoadedSideInputs, (String, u8)> {
     let mut side_inputs: Vec<f5q_query::SideInput> = Vec::new();
+    let mut faithful = Vec::new();
     let mut side_names: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut side_uris: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -484,7 +538,7 @@ fn load_side_inputs(
             } else {
                 f5q_query::InputSpec::new(kind)
             };
-            load_one_side_input(
+            faithful.push(load_one_side_input(
                 nm,
                 pth,
                 flag,
@@ -494,7 +548,7 @@ fn load_side_inputs(
                 &mut side_inputs,
                 &mut side_names,
                 &mut side_uris,
-            )?;
+            )?);
         }
     }
 
@@ -514,7 +568,7 @@ fn load_side_inputs(
                 2,
             ));
         }
-        load_one_side_input(
+        faithful.push(load_one_side_input(
             nm,
             pth,
             &format!("--input {kind}"),
@@ -524,9 +578,12 @@ fn load_side_inputs(
             &mut side_inputs,
             &mut side_names,
             &mut side_uris,
-        )?;
+        )?);
     }
-    Ok(side_inputs)
+    Ok(LoadedSideInputs {
+        inputs: side_inputs,
+        faithful,
+    })
 }
 
 /// Load a single side-input file, threading the collision-tracking state.
@@ -543,7 +600,7 @@ fn load_one_side_input(
     side_inputs: &mut Vec<f5q_query::SideInput>,
     side_names: &mut std::collections::HashMap<String, String>,
     side_uris: &mut std::collections::HashSet<String>,
-) -> Result<(), (String, u8)> {
+) -> Result<Result<(), PathError>, (String, u8)> {
     if let Some(prior_uri) = side_names.get(nm) {
         return Err((
             format!(
@@ -553,8 +610,10 @@ fn load_one_side_input(
             2,
         ));
     }
-    let (uri, src) =
-        read_path(pth, false, opts).map_err(|e| (format!("{flag} {nm}={pth}: {e}"), 2))?;
+    let input =
+        read_source(pth, false, opts).map_err(|e| (format!("{flag} {nm}={pth}: {e}"), 2))?;
+    let faithful = input.require_faithful();
+    let (uri, src) = (input.uri, input.source);
     if path_for_uri.iter().any(|(u, _)| *u == uri) {
         return Err((
             format!("{flag} {nm}={pth}: URI {uri} is already loaded as a positional input"),
@@ -575,7 +634,7 @@ fn load_one_side_input(
         source: src,
         spec,
     });
-    Ok(())
+    Ok(faithful)
 }
 
 /// Render the `--help-inputs` catalogue.
@@ -762,6 +821,7 @@ pub fn run_query_verb(
     let mut supplied = std::collections::HashMap::new();
     let mut devices: BTreeMap<String, Live> = BTreeMap::new();
     let mut path_for_uri: Vec<(String, String)> = Vec::new();
+    let mut faithful_inputs = Vec::new();
     for path_str in &path_strs {
         // `--in-place` rewriting a UCS archive would mean repacking the
         // gzipped tar and losing other artefacts — refuse.
@@ -772,10 +832,6 @@ pub fn run_query_verb(
             );
             return Ok(2);
         }
-        // Strict UTF-8 for mutating in-place writes: if any byte can't be
-        // decoded, raise instead of silently swapping it for U+FFFD —
-        // otherwise the read…rewrite…write round-trip would permanently
-        // overwrite the unreadable bytes.
         if live::is_live(path_str) {
             if flags.in_place {
                 eprintln!("error: {READ_ONLY}");
@@ -792,7 +848,7 @@ pub fn run_query_verb(
             sources.push((path_str.clone(), String::new()));
             continue;
         }
-        let input = match read_input(path_str, flags.in_place, &opts) {
+        let input = match read_input(path_str, &opts) {
             Ok(input) => input,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -800,6 +856,7 @@ pub fn run_query_verb(
             }
         };
         let uri = input.uri;
+        faithful_inputs.push(input.faithful);
         if let Some((_, prev)) = path_for_uri.iter().find(|(u, _)| *u == uri) {
             let label = if path_str == "-" {
                 "stdin"
@@ -867,7 +924,10 @@ pub fn run_query_verb(
 
     // Load every structured side-input into `$NAME`-bound `SideInput`s.
     let side_inputs = match load_side_inputs(&parsed_inputs, &path_for_uri, &opts) {
-        Ok(s) => s,
+        Ok(loaded) => {
+            faithful_inputs.extend(loaded.faithful);
+            loaded.inputs
+        }
         Err((msg, code)) => {
             eprintln!("error: {msg}");
             return Ok(code);
@@ -883,6 +943,7 @@ pub fn run_query_verb(
         super::warn_of_repeated(&f5q_query::view::unmerged_definitions(text));
     }
 
+    let provider_sources = ProviderSources::default();
     let mut query_opts = QueryOptions {
         names: resolved_names,
         partitions: resolved_partitions,
@@ -892,10 +953,10 @@ pub fn run_query_verb(
         // `ucs_cert` re-opens a cert from inside a UCS (decrypt + un-tar);
         // inject a reader using the same passphrase resolution the input
         // loader uses.
-        ucs_cert_reader: Some(make_ucs_cert_reader()),
+        ucs_cert_reader: Some(make_ucs_cert_reader(std::rc::Rc::clone(&provider_sources))),
         // `files` / `file` / `glob` / `grep` read the OS files inside a UCS;
         // inject a reader over the same passphrase resolution.
-        files_reader: Some(make_files_reader()),
+        files_reader: Some(make_files_reader(std::rc::Rc::clone(&provider_sources))),
         merge: flags.merge,
         supplied,
         touched: (!devices.is_empty()).then(Default::default),
@@ -912,6 +973,14 @@ pub fn run_query_verb(
     if result.has_mutation {
         if !devices.is_empty() {
             eprintln!("error: {READ_ONLY}");
+            return Ok(2);
+        }
+        if let Err(error) = provider_sources.borrow().require_faithful() {
+            eprintln!("error: {error}");
+            return Ok(2);
+        }
+        if let Some(Err(error)) = faithful_inputs.iter().find(|input| input.is_err()) {
+            eprintln!("error: {error}");
             return Ok(2);
         }
         return emit_mutation(&result, &path_for_uri, flags, format);
@@ -1123,25 +1192,91 @@ pub fn help_renderers_text() -> String {
 }
 
 #[cfg(test)]
-mod ucs_cert_tests {
-    use super::{make_ucs_cert_reader, percent_decode, ucs_uri_to_path};
+#[path = "../../../f5q-query/tests/common/ucs.rs"]
+mod certificate_test_fixture;
+
+#[cfg(test)]
+mod provider_source_tests {
+    use super::{ProviderSources, make_files_reader};
+    use f5q_query::eval::FileOp;
     use f5q_query::value::Value;
 
-    // The committed UCS holds a metadata-free `sys file ssl-cert` stanza plus
-    // the real PEM in the filestore; `ucs_cert` must recover the cert's identity
-    // from the PEM, not the stanza.
+    #[test]
+    fn archive_content_donors_retain_original_bytes_before_mutation() {
+        let path = std::env::temp_dir().join(format!(
+            "f5-query-provider-source-{}.ucs",
+            std::process::id()
+        ));
+        for (donor, faithful) in [
+            (b"new\xff".as_slice(), false),
+            ("new\u{fffd}".as_bytes(), true),
+        ] {
+            let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            let mut archive = tar::Builder::new(gzip);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(u64::try_from(donor.len()).unwrap());
+            header.set_mode(0o644);
+            header.set_cksum();
+            archive.append_data(&mut header, "etc/motd", donor).unwrap();
+            let original = archive.into_inner().unwrap().finish().unwrap();
+            std::fs::write(&path, &original).unwrap();
+            let sources = ProviderSources::default();
+            let reader = make_files_reader(sources.clone());
+            let value = reader(
+                path.to_str().unwrap(),
+                &FileOp::Exact("etc/motd".to_owned()),
+            )
+            .unwrap();
+            let Value::Object(preview) = value else {
+                panic!("the exact reader must return member metadata and content");
+            };
+            assert!(
+                matches!(preview.get("content"), Some(Value::Str(text)) if text == "new\u{fffd}")
+            );
+            assert!(
+                matches!(preview.get("size"), Some(Value::Int(size)) if *size == i64::try_from(donor.len()).unwrap())
+            );
+            assert!(matches!(preview.get("is_text"), Some(Value::Bool(text)) if *text == faithful));
+            let retained = sources.borrow();
+            assert_eq!(retained.members.len(), 1);
+            assert_eq!(retained.members[0].bytes(), donor);
+            let admission = retained.require_faithful();
+            assert_eq!(admission.is_ok(), faithful);
+            if !faithful {
+                assert!(admission.unwrap_err().to_string().contains("invalid UTF-8"));
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod ucs_cert_tests {
+    use super::{ProviderSources, make_ucs_cert_reader, ucs_uri_to_path};
+    use f5q_query::value::Value;
+    use tcl_source_store::file_uri::{FileUriEscaping, from_path};
+
+    // Generate the filestore certificate locally; recover its identity from
+    // the certificate rather than the metadata-free configuration stanza.
     const CACHE_PATH: &str = "/config/filestore/files_d/Common_d/certificate_d/:Common:t.crt_1";
-    const EXPECTED_FP: &str = "79F67B000B1E685F3B2EC336A82C37985A1175F17176D60A60CDD6DD7FE874CD";
+    fn fixture() -> (super::certificate_test_fixture::UcsFixture, String) {
+        super::certificate_test_fixture::ucs(
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/ucs-cert-sample.ucs"
+            )),
+            false,
+        )
+    }
 
     #[test]
     fn reader_reads_and_parses_real_cert() {
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/ucs-cert-sample.ucs"
-        );
-        let reader = make_ucs_cert_reader();
-        let value = reader(&format!("file://{fixture}"), CACHE_PATH)
-            .expect("reader reads + parses the cert");
+        let (archive, expected_fp) = fixture();
+        let fixture =
+            from_path(&archive.path, FileUriEscaping::Unreserved).expect("temporary UCS URI");
+        let reader = make_ucs_cert_reader(ProviderSources::default());
+        let value = reader(&fixture, CACHE_PATH).expect("reader reads + parses the cert");
         let Value::Object(map) = value else {
             panic!("ucs_cert must return an x509 dict");
         };
@@ -1150,7 +1285,7 @@ mod ucs_cert_tests {
             _ => panic!("x509 dict has no fingerprint_sha256 string"),
         };
         assert_eq!(
-            fp, EXPECTED_FP,
+            fp, expected_fp,
             "ucs_cert must parse the real PEM from the filestore",
         );
     }
@@ -1161,15 +1296,12 @@ mod ucs_cert_tests {
     /// breaks the reachable path even though both unit tests above pass.
     #[test]
     fn ucs_cert_reaches_cert_through_the_dsl() {
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/ucs-cert-sample.ucs"
-        );
+        let (archive, expected_fp) = fixture();
         let pass = crate::cli::PassphraseArgs::default().to_options();
         let (uri, src) =
-            bigip_conf::input::read_path(fixture, false, &pass).expect("UCS reads as an SCF");
+            bigip_conf::input::read_path(&archive.path, false, &pass).expect("UCS reads as an SCF");
         let opts = f5q_query::QueryOptions {
-            ucs_cert_reader: Some(make_ucs_cert_reader()),
+            ucs_cert_reader: Some(make_ucs_cert_reader(ProviderSources::default())),
             ..f5q_query::QueryOptions::default()
         };
         let result = f5q_query::run_query(
@@ -1191,28 +1323,30 @@ mod ucs_cert_tests {
         let Value::Str(fp) = values[0] else {
             panic!("fingerprint_sha256 must be a string, got {:?}", values[0]);
         };
-        assert_eq!(fp, EXPECTED_FP);
+        assert_eq!(fp, &expected_fp);
     }
 
     #[test]
     fn reader_errors_on_missing_member() {
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/ucs-cert-sample.ucs"
-        );
-        let reader = make_ucs_cert_reader();
-        let err = reader(&format!("file://{fixture}"), "/config/filestore/nope_1").unwrap_err();
+        let (archive, _) = fixture();
+        let fixture =
+            from_path(&archive.path, FileUriEscaping::Unreserved).expect("temporary UCS URI");
+        let reader = make_ucs_cert_reader(ProviderSources::default());
+        let err = reader(&fixture, "/config/filestore/nope_1").unwrap_err();
         assert!(format!("{err}").contains("ucs_cert"), "got: {err}");
     }
 
     #[test]
-    fn uri_and_percent_decode() {
-        assert_eq!(
-            ucs_uri_to_path("file:///tmp/a.ucs").as_deref(),
-            Some("/tmp/a.ucs")
-        );
-        assert_eq!(ucs_uri_to_path("/tmp/a.ucs").as_deref(), Some("/tmp/a.ucs"));
+    fn config_file_uris_round_trip_without_reinterpreting_bare_paths() {
+        let path = if cfg!(windows) {
+            r"C:\tmp\a b%20#.ucs"
+        } else {
+            "/tmp/a b%20#.ucs"
+        };
+        let uri = from_path(std::path::Path::new(path), FileUriEscaping::Unreserved).unwrap();
+        assert_eq!(ucs_uri_to_path(&uri).as_deref(), Some(path));
+        assert_eq!(ucs_uri_to_path(path).as_deref(), Some(path));
         assert_eq!(ucs_uri_to_path("https://x/a"), None);
-        assert_eq!(percent_decode("a%20b%2Fc"), "a b/c");
+        assert_eq!(ucs_uri_to_path("file:///tmp/invalid%FF.ucs"), None);
     }
 }

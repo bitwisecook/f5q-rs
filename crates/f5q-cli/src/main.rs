@@ -9,5 +9,6 @@
 #![forbid(unsafe_code)]
 
 fn main() -> std::process::ExitCode {
+    tcl_catalogue::install().expect("the shipped surface set installs");
     f5q_cli::run(std::env::args_os())
 }

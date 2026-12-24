@@ -254,7 +254,7 @@ fn one_line_settings(object: Object<'_>, stanza: &str) -> Option<Vec<(String, St
         return None;
     }
     let (module, object_type) = kind.split_once(' ')?;
-    let spec = tcl_registry::bigip::default_registry().get_by_header(module, object_type)?;
+    let spec = tcl_bigip_schema::default_registry().get_by_header(module, object_type)?;
     let known = |word: &str| spec.properties.iter().any(|property| property.name == word);
     let mut split = false;
     let mut settings: Vec<(String, String)> = Vec::new();

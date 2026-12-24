@@ -260,8 +260,7 @@ fn starts(set: &ConfigSet) -> HashMap<String, usize> {
 /// such as `apm report default-report`. The adaptor leaves them out.
 fn other_kinds(set: &ConfigSet, starts: &HashMap<String, usize>) -> Vec<Found> {
     static TYPES: OnceLock<ObjectTypeIndex> = OnceLock::new();
-    let types =
-        TYPES.get_or_init(|| ObjectTypeIndex::build(tcl_registry::bigip::default_registry()));
+    let types = TYPES.get_or_init(|| ObjectTypeIndex::build(tcl_bigip_schema::default_registry()));
     let schema = bigip_adaptor::schema();
     let mut found: Vec<Found> = Vec::new();
     let mut known: HashSet<Kind> = HashSet::new();

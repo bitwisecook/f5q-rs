@@ -15,7 +15,7 @@ use std::path::Path;
 
 use bigip_conf::lint::{Finding, SEVERITIES, run_lint};
 use tcl_cli_support::{OutputTarget, write_text_output};
-use tcl_lsp_core::diagnostic_policy::Reason;
+use tcl_ide_diagnostics::diagnostic_policy::Reason;
 
 pub(crate) struct SuppressedFinding {
     pub finding: Finding,
@@ -33,10 +33,6 @@ pub fn run_validate(
     format: &str,
     output: Option<&Path>,
 ) -> anyhow::Result<u8> {
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
     // Load inputs via the UCS-aware loader with the default passphrase
     // provider; on I/O error, print `error: {e}` and return 2.
     let opts = bigip_conf::input::PassphraseOptions {
@@ -45,7 +41,7 @@ pub fn run_validate(
         allow_prompt: true,
         prompt: Some(tcl_cli_support::prompt::read_ucs_passphrase),
     };
-    let loaded = match bigip_conf::input::load_paths(&paths, &opts) {
+    let loaded = match bigip_conf::input::load_paths(inputs, &opts) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("error: {e}");

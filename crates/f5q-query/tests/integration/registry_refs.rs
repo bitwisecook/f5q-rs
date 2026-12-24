@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use f5q_query::eval::Root;
 use f5q_query::projection::root_container;
 use f5q_query::value::Value;
-use tcl_registry::bigip::{default_registry, reference_targets};
+use tcl_bigip_schema::{default_registry, reference_targets};
 
 const FIXTURES: &[(&str, &str)] = &[
     (

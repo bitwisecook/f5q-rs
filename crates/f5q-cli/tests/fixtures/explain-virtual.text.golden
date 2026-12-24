@@ -25,5 +25,5 @@ explain virtual: /Common/www_vs
   default pool:
     /Common/web_pool (round-robin)
       pool monitor: /Common/my_http_monitor
-      member /Common/web1:80 addr=10.0.1.10
-      member /Common/web2:80 addr=10.0.1.11
+      member /Common/web1:80 addr=10.0.1.10 port=80
+      member /Common/web2:80 addr=10.0.1.11 port=80

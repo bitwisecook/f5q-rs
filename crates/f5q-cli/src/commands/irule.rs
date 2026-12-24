@@ -8,7 +8,7 @@
 //!
 //! - `event-order` — firing-order event metadata from [`tcl_registry::events`].
 //! - `extract` — per-rule bodies from the [`bigip_conf`] model.
-//! - `format` / `minify` — the [`tcl_lsp_core`] formatter / minifier engines,
+//! - `format` / `minify` — the [`tcl_ide_format`] engines,
 //!   driven with the `f5-irules` dialect.
 //! - `event-info` — event metadata + the `validCommands` cross-product over
 //!   the reconciled command registry, `CommandRegistry::event_info`.
@@ -29,10 +29,11 @@ use std::path::{Path, PathBuf};
 use bigip_conf::input::read_path;
 use bigip_conf::model::ModelObject;
 use bigip_conf::parser::{BigipConfig, Placed, parse_bigip_conf};
+use tcl_cli_support::minify::minify_with_profile;
 use tcl_cli_support::registry_for_dialect;
 use tcl_dialect::DialectProfile;
-use tcl_lsp_core::formatting::{FormatterConfig, IndentStyle, formatting_with};
-use tcl_lsp_core::minify::{minify_tcl, minify_tcl_aggressive, minify_tcl_compact};
+use tcl_ide_format::formatting::{FormatterConfig, IndentStyle, formatting_with};
+use tcl_ide_format::minify::{MinifyOptions, MinifyTier};
 
 use crate::cli::{
     IruleColourArgs, IruleCommand, IruleFormatterArgs, IruleInputArgs, IruleLintArgs,
@@ -511,15 +512,7 @@ fn order_events_for_file(
 
 /// Multiplicity category for a single event.
 fn event_multiplicity(name: &str, events: &tcl_registry::events::EventRegistry) -> &'static str {
-    if name == "RULE_INIT" {
-        "init"
-    } else if events.is_once_per_connection(name) {
-        "once_per_connection"
-    } else if events.is_per_request(name) {
-        "per_request"
-    } else {
-        "unknown"
-    }
+    events.multiplicity(name)
 }
 
 fn run_event_order(input: &IruleInputArgs, json: bool) -> Result<u8, u8> {
@@ -794,7 +787,7 @@ fn irule_lint_findings(
     Vec<crate::commands::validate::SuppressedFinding>,
 ) {
     use bigip_conf::lint::{IRULE_UNKNOWN_EVENT_RULE_ID, run_lint};
-    use tcl_lsp_core::diagnostic_policy::{PolicyLayer, Reason};
+    use tcl_ide_diagnostics::diagnostic_policy::{PolicyLayer, Reason};
 
     use crate::commands::validate::SuppressedFinding;
 
@@ -912,15 +905,16 @@ fn irule_lint_paths(paths: &[String], args: &IruleLintArgs) -> Result<Vec<String
 
 fn irule_model_lint_report(
     model_findings: &[bigip_conf::validator::ConfigDiagnostic],
-    source_report: &tcl_lsp_core::diagnostic_policy::Report,
+    source_report: &tcl_ide_diagnostics::diagnostic_policy::Report,
     document: (&str, &tcl_lexer::LineIndex),
     rule: (&str, u32),
-    policy: &tcl_lsp_core::diagnostic_policy::Policy,
+    policy: &tcl_ide_diagnostics::diagnostic_policy::Policy,
     ignore_source_suppressions: bool,
-) -> Option<tcl_lsp_core::diagnostic_policy::Report> {
+) -> Option<tcl_ide_diagnostics::diagnostic_policy::Report> {
     use bigip_conf::validator::DiagSeverity;
     use tcl_core_types::Severity;
-    use tcl_lsp_core::diagnostic_policy::{Directives, Finding, Policy, Producer, apply};
+    use tcl_ide_diagnostics::diagnostic_policy::{Directives, Finding, Policy, apply};
+    use tcl_model::diagnostic::{Diagnostic, Producer};
 
     let (source, lines) = document;
     let (body, offset) = rule;
@@ -933,17 +927,19 @@ fn irule_model_lint_report(
             if end as usize > body.len() {
                 return None;
             }
+            let severity = match finding.severity {
+                DiagSeverity::Warning => Severity::Warning,
+                DiagSeverity::Hint => Severity::Hint,
+            };
             let converted = Finding {
-                code: finding.code.parse().ok()?,
-                span: tcl_lexer::Span::new(start, end),
-                severity: match finding.severity {
-                    DiagSeverity::Warning => Severity::Warning,
-                    DiagSeverity::Hint => Severity::Hint,
-                },
-                message: finding.message.clone(),
-                fixes: Vec::new(),
+                diagnostic: Diagnostic::new(
+                    Producer::BigipModel,
+                    finding.code.parse().ok()?,
+                    tcl_lexer::Span::new(start, end),
+                    finding.message.clone(),
+                    severity,
+                ),
                 data: None,
-                producer: Producer::BigipModel,
             };
             source_report
                 .outcome_for(converted.code, converted.span)
@@ -971,6 +967,16 @@ fn irule_model_lint_report(
     ))
 }
 
+/// The release that the header of a saved configuration names.
+fn config_bigip_version(source: &str) -> Option<&str> {
+    source.lines().take(16).find_map(|line| {
+        line.trim_start()
+            .strip_prefix("#TMSH-VERSION:")?
+            .split_ascii_whitespace()
+            .next()
+    })
+}
+
 fn irule_source_lint_findings(
     loaded: &LoadedIrules,
     args: &IruleLintArgs,
@@ -979,11 +985,11 @@ fn irule_source_lint_findings(
     Vec<crate::commands::validate::SuppressedFinding>,
 ) {
     use bigip_conf::lint::{Finding, LintCategory, SourceLocation};
+    use tcl_cli_support::diagnostics::irule_source_report;
     use tcl_core_types::Severity;
-    use tcl_lsp_core::diagnostic_policy::{
+    use tcl_ide_diagnostics::diagnostic_policy::{
         CodeDecision, Finding as SourceFinding, Outcome, Policy, PolicyLayer, Report,
     };
-    use tcl_lsp_core::diagnostic_report::{config_bigip_version, irule_source_report_for_module};
 
     use crate::commands::validate::SuppressedFinding;
 
@@ -1010,12 +1016,11 @@ fn irule_source_lint_findings(
             }
             _ => Vec::new(),
         };
-        let mut add = |path: &str, file_path: Option<&str>, rule: &str, offset: u32, module| {
-            let report = irule_source_report_for_module(
+        let mut add = |path: &str, file_path: Option<&str>, rule: &str, offset: u32| {
+            let report = irule_source_report(
                 &tcl_lexer::normalise_lone_cr(rule),
                 file_path,
                 version,
-                module,
                 &policy,
                 args.show_suppressed,
                 args.ignore_source_suppressions,
@@ -1072,11 +1077,11 @@ fn irule_source_lint_findings(
             .iter()
             .find(|input| input.origin == *origin && input.rule_full_path.is_none())
         {
-            add(&input.label, Some(&input.label), source, 0, None);
+            add(&input.label, Some(&input.label), source, 0);
         } else {
             for rule in bigip_conf::rule_extract::find_embedded_rules(source) {
                 if let Ok(offset) = u32::try_from(rule.body_start_offset) {
-                    add(&rule.full_path, None, &rule.body, offset, Some(rule.module));
+                    add(&rule.full_path, None, &rule.body, offset);
                 }
             }
         }
@@ -1228,13 +1233,20 @@ fn run_irule_trace(event: &str, input: &IruleInputArgs, json: bool) -> Result<u8
 
     let mut traces: Vec<Trace> = Vec::new();
     for entry in &loaded.inputs {
-        if !tcl_irules::when_blocks(&entry.source)
-            .into_iter()
-            .any(|block| block.event.eq_ignore_ascii_case(event))
+        let tcl_irules::IrulesWhenSourceInventory::Available(inventory) =
+            tcl_irules::when_source_inventory(&entry.source)
+        else {
+            continue;
+        };
+        if !inventory.is_complete()
+            || !inventory
+                .declarations()
+                .iter()
+                .any(|declaration| declaration.event().eq_ignore_ascii_case(event))
         {
             continue;
         }
-        let executable = irules_event_executable_closure(&entry.source, event, registry);
+        let executable = irules_event_executable_closure(&entry.source, event, registry.facts());
         let commands = executable
             .iter()
             .map(|command| command.command.clone())
@@ -1249,9 +1261,12 @@ fn run_irule_trace(event: &str, input: &IruleInputArgs, json: bool) -> Result<u8
         // The closure is the execution owner for both the command inventory
         // and object references.  No physical-body range check can express a
         // reached helper procedure (or distinguish a dormant one) correctly.
-        for reference in
-            extract_irules_object_references_in_closure(&entry.source, None, registry, &executable)
-        {
+        for reference in extract_irules_object_references_in_closure(
+            &entry.source,
+            None,
+            registry.facts(),
+            &executable,
+        ) {
             let Some(kind) = classify_kind(&reference.kinds) else {
                 continue;
             };
@@ -1497,7 +1512,12 @@ fn run_format(
         .inputs
         .iter()
         .map(|entry| {
-            let edits = formatting_with(&entry.source, &config, &registry);
+            let edits = formatting_with(
+                &entry.source,
+                &config,
+                registry.facts(),
+                tcl_cli_support::environment::analyse_with_input,
+            );
             edits
                 .into_iter()
                 .next()
@@ -1524,26 +1544,35 @@ fn run_minify(
     colour: &IruleColourArgs,
 ) -> Result<u8, u8> {
     let loaded = resolve_irule_inputs(input)?;
-    let profile = tcl_lsp_core::profile_for_dialect(&input.dialect);
+    let profile = tcl_catalogue::profile_for_dialect(&input.dialect);
     let registry = registry_for_dialect(&input.dialect);
 
     let mut minified: Vec<String> = Vec::with_capacity(loaded.inputs.len());
     let mut symbol_maps: Vec<String> = Vec::new();
-    if aggressive {
-        for entry in &loaded.inputs {
-            let result = minify_tcl_aggressive(&entry.source, profile, isolated, &registry);
-            minified.push(result.source);
-            symbol_maps.push(result.symbol_map.format());
-        }
+    let tier = if aggressive {
+        MinifyTier::Aggressive
     } else if compact {
-        for entry in &loaded.inputs {
-            let (text, sm) = minify_tcl_compact(&entry.source, profile, isolated, &registry);
-            minified.push(text);
-            symbol_maps.push(sm.format());
-        }
+        MinifyTier::Compact
     } else {
-        for entry in &loaded.inputs {
-            minified.push(minify_tcl(&entry.source, profile, &registry));
+        MinifyTier::Default
+    };
+    for entry in &loaded.inputs {
+        let result = minify_with_profile(
+            &entry.source,
+            profile,
+            registry.facts(),
+            MinifyOptions {
+                tier,
+                isolated,
+                ..MinifyOptions::default()
+            },
+        );
+        for refusal in &result.refusals {
+            eprintln!("minify {}: {}", entry.label, refusal.reason());
+        }
+        minified.push(result.source);
+        if tier != MinifyTier::Default {
+            symbol_maps.push(result.symbol_map.format());
         }
     }
 
@@ -1579,8 +1608,8 @@ fn run_minify(
         } else {
             format!("{joined}\n")
         };
-        let map_str = map_path.to_string_lossy();
-        write_text(&map_str, &text).map_err(|_| 2u8)?;
+        let target = tcl_cli_support::OutputTarget::from_arg(Some(map_path));
+        tcl_cli_support::write_text_output(&target, &text).map_err(|_| 2u8)?;
     }
     Ok(0)
 }
