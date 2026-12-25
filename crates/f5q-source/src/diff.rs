@@ -309,8 +309,10 @@ fn inventory(
         if kind == "sys provision" && !provisions(block) {
             continue;
         }
-        // A setting without a name is on every device.
-        let own = is_ours || path.is_empty() || is_hidden(block) || is_root(&kind, path, block);
+        // A setting without a name is on every device, and so is this partition,
+        // which a saved configuration leaves out.
+        let is_everywhere = path.is_empty() || kind == "auth partition" && path == "Common";
+        let own = is_ours || is_everywhere || is_hidden(block) || is_root(&kind, path, block);
         let body = block.split_once('{').map_or("", |(_, body)| body);
         let body = body.rsplit_once('}').map_or(body, |(body, _)| body);
         let secrets = secrets_in_block(&kind, body);
