@@ -121,6 +121,8 @@ A path without `[]`, such as `.sys.dns`, names the container and reads nothing f
 
 `fetch` uses `auto` unless told otherwise. If the REST port answers, `auto` stops with exit 2, because a UCS save over REST is a change that no lab record qualifies. It tries SSH only if the REST port does not answer. Use `--transport ssh`. That transport deletes its files from the device after the copy.
 
+`--format ucs` and `--format both` change the device. F5Q sends only `save sys ucs`, but BIG-IP then saves its running configuration before it makes the archive. Changes that nobody saved become permanent, and a restart no longer removes them. F5 documents no option to prevent this. Use `--format scf`, the default, if such changes must stay unsaved: it writes only a separate file.
+
 A passphrase is supported for a UCS, and not for an SCF. A device with `security.configexport` set to `false`, which is the default on 21.1, permits no export without one, and `fetch` then ends with exit 2. Name an environment variable that has the passphrase:
 
 ```bash

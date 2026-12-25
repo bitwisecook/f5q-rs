@@ -653,7 +653,8 @@ pub enum Command {
         /// Transport: REST, SSH, or auto-fallback (default).
         #[arg(long, default_value = "auto", value_parser = ["auto", "rest", "ssh"])]
         transport: String,
-        /// What to download (default: scf).
+        /// What to download (default: scf). For a UCS, BIG-IP first saves its running configuration,
+        /// so changes that nobody saved become permanent. An SCF does not do this.
         #[arg(long = "format", default_value = "scf", value_parser = ["scf", "ucs", "both"], value_name = "FORMAT")]
         fmt: String,
         /// Encrypt the UCS with the passphrase in this environment variable. Only for --format ucs.
