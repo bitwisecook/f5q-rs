@@ -58,6 +58,9 @@ pub struct Keep {
     /// Those of `prefixes` that AS3 manages. A change there belongs in the
     /// declaration, so the user must learn that these were not looked at.
     pub as3: Vec<String>,
+    /// There are objects outside `/Common` and no `auth partition` stanza, so
+    /// nothing tells which partitions AS3 manages.
+    pub as3_unknown: bool,
 }
 
 impl Keep {
@@ -74,6 +77,7 @@ impl Keep {
             paths: supplied_names(view),
             prefixes,
             as3,
+            as3_unknown: is_as3_unknown(view, files),
         };
         keep.paths.extend(paths);
         keep.prefixes.extend(TOOL_DATA.map(str::to_owned));
@@ -88,11 +92,39 @@ impl Keep {
         keep
     }
 
+    /// What the user must know about the answer.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if !self.as3.is_empty() {
+            warnings.push(format!(
+                "AS3 manages {}, so no object there is in the answer. Change its declaration to \
+                 delete one",
+                self.as3.join(", ")
+            ));
+        }
+        if self.as3_unknown {
+            warnings.push(
+                "there is no \"auth partition\" stanza, so cleanup cannot tell which partitions \
+                 AS3 manages. Do not delete an object of such a partition. A UCS has these stanzas"
+                    .to_owned(),
+            );
+        }
+        warnings
+    }
+
     fn has(&self, object: Object<'_>) -> bool {
         object.name().is_some_and(|name| {
             self.paths.contains(name) || self.prefixes.iter().any(|start| name.starts_with(start))
         })
     }
+}
+
+fn is_as3_unknown(view: &View, files: &[(&str, &str)]) -> bool {
+    let mut names = view.objects().filter_map(Object::name);
+    let mut all = files.iter().flat_map(|(_, text)| stanzas(text).0);
+    names.any(|name| name.starts_with('/') && !name.starts_with("/Common/"))
+        && !all.any(|stanza| stanza.header.starts_with("auth partition "))
 }
 
 /// The folders of AS3's tenants. AS3 writes its name into the description of
@@ -181,6 +213,27 @@ mod tests {
         let mut names: Vec<_> = report.candidates.iter().map(|one| &one.full_path).collect();
         names.sort();
         assert_eq!(names, ["/Common/mine", "/Shop/web"]);
+        assert!(!keep.as3_unknown);
+        assert_eq!(keep.warnings().len(), 1);
+    }
+
+    #[test]
+    fn a_file_without_partitions_does_not_tell_what_as3_manages() {
+        for (text, unknown) in [
+            ("ltm pool /Shop/web { }\n", true),
+            ("ltm pool /Common/web { }\n", false),
+            ("auth partition Shop { }\nltm pool /Shop/web { }\n", false),
+        ] {
+            let source = TextSource {
+                uri: "f",
+                text,
+                partition: "Common",
+            };
+            let (view, _) = read_view(&[source]);
+            let keep = Keep::new(&view, &[("f", text)], &[]);
+            assert_eq!(keep.as3_unknown, unknown, "{text}");
+            assert_eq!(keep.warnings().len(), usize::from(unknown), "{text}");
+        }
     }
 
     #[test]

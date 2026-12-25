@@ -79,7 +79,7 @@ The certificate and the SSH host key of a device must verify, unless `--insecure
 - **A default is not a difference.** A device states each default and lists F5's own objects, and a saved configuration leaves them out. `diff` ignores a default that only one side states, and the status of a pool member. It shows each other value in the fields that it compares. F5Q does not know the defaults of F5's own objects, so if only the device has such an object, `diff` does not show it.
 - **`diff` names a secret and never shows its value.** Between two files it tells which secret is not the same. A device hides its secrets, so a warning tells how many were not compared.
 - **`cleanup` never proposes an object of F5.** This is also so with `--no-keep-common`.
-- **`cleanup` keeps what AS3 and FAST own.** It keeps the data groups that they store in `/Common`, the tenants of AS3, `/Common/Shared`, and what these use. A warning names the tenants. AS3 writes its name into the description of a partition, so a file without its `auth partition` stanzas does not show which partition is a tenant.
+- **`cleanup` keeps what AS3 and FAST own.** It keeps the data groups that they store in `/Common`, the tenants of AS3, `/Common/Shared`, and what these use. A warning names the tenants. AS3 writes its name into the description of a partition, so a file without its `auth partition` stanzas does not show which partition is a tenant. A warning tells this.
 - **Supplied objects.** A device also returns the objects that BIG-IP supplies, such as `/Common/tcp`. A saved configuration leaves them out, so the commands that work on text do too. A query shows them. `f5q_query::supplied::is_supplied` makes the decision.
 
 ## Reports

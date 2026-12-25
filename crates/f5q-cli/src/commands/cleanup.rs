@@ -38,13 +38,8 @@ pub fn run_cleanup(
         let files = super::view_files(&configuration.loaded);
 
         let keep = Keep::new(&view, &files, &wanted);
-        if !keep.as3.is_empty() {
-            eprintln!(
-                "warning: {}: AS3 manages {}, so no object there is in the answer. Change its \
-                 declaration to delete one",
-                configuration.uri(),
-                keep.as3.join(", ")
-            );
+        for warning in keep.warnings() {
+            eprintln!("warning: {}: {warning}", configuration.uri());
         }
         let report = compute_cleanup(&view, &files, &keep.paths, &keep.prefixes);
 
