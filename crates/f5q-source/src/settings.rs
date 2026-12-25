@@ -3,7 +3,7 @@
 
 //! Every setting of the objects in a configuration text, for a comparison.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bigip_conf::hide::hide_secrets;
 use bigip_conf_tree::tmsh;
@@ -19,6 +19,24 @@ pub const PRESENT: &str = "present";
 /// The value of a setting whose block has nothing in it.
 pub const EMPTY: &str = "{ }";
 
+/// What a device writes about its own work, by the last word of the name. A
+/// person does not set these.
+const RECORDS: [&str; 13] = [
+    "cache-path",
+    "create-time",
+    "created-by",
+    "creation-time",
+    "generation",
+    "generation-action",
+    "if-index",
+    "last-discovery-time",
+    "last-modified",
+    "last-modified-time",
+    "last-update-time",
+    "self-link",
+    "updated-by",
+];
+
 /// The settings of one object. A setting in a block has the names of the block
 /// first, such as `members /Shop/192.0.2.1:80 ratio`.
 #[derive(Debug, Default)]
@@ -27,6 +45,24 @@ pub struct Settings {
     pub stated: BTreeMap<String, String>,
     /// The defaults of what it does not state, as far as the SDK knows them.
     pub defaults: BTreeMap<String, String>,
+    /// The lists that the SDK reads as names, without what is in an entry.
+    pub names: BTreeSet<String>,
+}
+
+impl Settings {
+    /// Adds what the entries of [`Self::names`] have in the text of the object.
+    pub fn add_entries(&mut self, body: &str) {
+        if self.names.is_empty() || !body.contains('{') {
+            return;
+        }
+        for (path, value) in of_block(body).stated {
+            let mut words = path.split(' ');
+            let is_list = words.next().is_some_and(|list| self.names.contains(list));
+            if is_list && words.nth(1).is_some() {
+                self.stated.insert(path, value);
+            }
+        }
+    }
 }
 
 /// The settings of each object, by kind and name.
@@ -43,6 +79,9 @@ pub fn read(text: &str, kinds: &[&str]) -> All {
     for (key, one) in view.observations() {
         let mut settings = Settings::default();
         add_object(one, "", view.schema(), &mut settings);
+        settings
+            .stated
+            .retain(|path, value| is_setting(path, value));
         let name = key.name.as_ref().map(ToString::to_string);
         all.insert(
             (key.kind.as_str().to_owned(), name.unwrap_or_default()),
@@ -57,6 +96,13 @@ pub fn of_block(body: &str) -> Settings {
     let mut settings = Settings::default();
     add_block(body, "", &mut settings.stated);
     settings
+        .stated
+        .retain(|path, value| is_setting(path, value));
+    settings
+}
+
+fn is_setting(path: &str, value: &str) -> bool {
+    value == PRESENT || !RECORDS.contains(&path.rsplit(' ').next().unwrap_or(path))
 }
 
 fn view(text: String, kinds: &[&str]) -> Option<View> {
@@ -82,7 +128,12 @@ fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Setting
         let path = format!("{start}{name}");
         match state {
             FieldState::Known { value, origin } => match origin {
-                Origin::Explicit => add_value(value, path, &mut out.stated),
+                Origin::Explicit => {
+                    if matches!(value, Value::List(_)) {
+                        out.names.insert(path.clone());
+                    }
+                    add_value(value, path, &mut out.stated);
+                }
                 Origin::Default { .. } => add_value(value, path, &mut out.defaults),
                 Origin::Inherited { .. } | Origin::Calculated => {}
             },
@@ -157,6 +208,13 @@ fn add_text(text: &str, path: String, out: &mut BTreeMap<String, String>) {
 }
 
 fn add_block(body: &str, start: &str, out: &mut BTreeMap<String, String>) {
+    // A list of paths, which can be on one line.
+    if body.trim_start().starts_with('/') && !body.contains('{') {
+        for path in body.split_whitespace() {
+            out.insert(format!("{start}{path}"), PRESENT.to_owned());
+        }
+        return;
+    }
     for setting in tmsh::settings(body) {
         let path = format!("{start}{}", tmsh::unquote(&setting.key));
         let is_entry = setting.value.trim().is_empty() || is_name(&setting.key);

@@ -660,6 +660,10 @@ pub enum Command {
         /// Encrypt the UCS with the passphrase in this environment variable. Only for --format ucs.
         #[arg(long = "passphrase-env", value_name = "VAR")]
         passphrase_env: Option<String>,
+        /// Get files without encryption also from a device in FIPS mode or Common Criteria mode,
+        /// or with `security.configexport` set to `false`. The files can have private keys.
+        #[arg(long = "permit-unencrypted-export")]
+        permit_unencrypted_export: bool,
         /// Skip TLS certificate verification (default: yes — BIG-IP self-signs).
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
         insecure: bool,

@@ -56,6 +56,22 @@ const MEMBER_DEFAULTS: &[(&str, &[&str])] = &[
     ("ratio", &["1"]),
 ];
 
+/// Words without a value that are the default in an entry of a list. A saved
+/// configuration has only the opposite word, such as `response` or `tagged`.
+const DEFAULT_WORDS: &[(&str, &[&str])] = &[
+    (
+        "rules ",
+        &[
+            "case-insensitive",
+            "external",
+            "present",
+            "remote",
+            "request",
+        ],
+    ),
+    ("interfaces ", &["untagged"]),
+];
+
 /// What the `session` and `state` of a node or a member are without a decision
 /// of a person. The device sets them from the answers of its monitors.
 const STATUS: &[(&str, &[&str])] = &[
@@ -330,7 +346,14 @@ fn inventory(
         let body = body.rsplit_once('}').map_or(body, |(body, _)| body);
         let secrets = secrets_in_block(&kind, body);
         let hidden = hidden_settings(body);
-        let settings = settings.unwrap_or_else(|| settings::of_block(&hide_in_block(&kind, body)));
+        let shown = hide_in_block(&kind, body);
+        let mut settings = settings.unwrap_or_else(|| settings::of_block(&shown));
+        settings.add_entries(&shown);
+        // The folder gives this status, and a file does not repeat it.
+        if kind == "ltm policy" && path.contains("/Drafts/") {
+            let status = settings.stated.entry("status".to_owned());
+            status.or_insert_with(|| "draft".to_owned());
+        }
         inventory.insert(
             (short_kind(&kind).to_owned(), path.to_owned()),
             Entry {
@@ -480,6 +503,16 @@ impl Pair<'_> {
         if value.is_empty() {
             return unset();
         }
+        // REST gives a list of one word as the word: `allow-service default`.
+        let list = name.rsplit_once(' ').filter(|_| value == PRESENT);
+        let as_word = list.is_some_and(|(list, word)| {
+            let other = silent.settings.stated.get(list);
+            other.is_some_and(|other| other == word)
+        });
+        let as_list = silent.settings.stated.get(&format!("{name} {value}"));
+        if as_word || as_list.is_some_and(|other| other == PRESENT) {
+            return Other::Value(value.to_owned());
+        }
         let device = |side: usize| self.sides[side].unread;
         let left_out = |setting: &str| {
             let all = device(1 - at).unwrap_or_default().iter();
@@ -488,6 +521,21 @@ impl Pair<'_> {
         };
         let first = name.split(' ').next().unwrap_or(name);
         if left_out(first) {
+            return Other::Unknown;
+        }
+        // A device gives only the names of the entries in some lists.
+        let only_name = |(end, _): (usize, &str)| {
+            let entry = &name[..end];
+            let inside = format!("{entry} ");
+            let stated = &silent.settings.stated;
+            let next = stated.range(inside.clone()..).next();
+            stated.get(entry).is_some_and(|value| value == PRESENT)
+                && !next.is_some_and(|(name, _)| name.starts_with(&inside))
+        };
+        // A profile without a side is for both sides.
+        let can_miss = device(1 - at).is_some() && first != "profiles";
+        let is_name = name != first && silent.settings.names.contains(first);
+        if can_miss && (is_name || name.match_indices(' ').any(only_name)) {
             return Other::Unknown;
         }
         if value == PRESENT {
@@ -539,7 +587,21 @@ impl Pair<'_> {
     }
 
     fn is_same(&self, name: &str, before: &str, after: &str) -> bool {
-        if before == after {
+        // REST has `true` for a word that tmsh writes without a value.
+        let is_on = |value: &str| matches!(value, PRESENT | "true");
+        if before == after || is_on(before) && is_on(after) {
+            return true;
+        }
+        let word = name.rsplit(' ').next().unwrap_or(name);
+        let in_entry = name.split(' ').count() > 2
+            && DEFAULT_WORDS
+                .iter()
+                .any(|(list, words)| name.starts_with(list) && words.contains(&word));
+        if in_entry
+            && [before, after]
+                .iter()
+                .all(|one| one.is_empty() || is_on(one))
+        {
             return true;
         }
         if name == "code" {
@@ -597,6 +659,9 @@ fn normalise_irule_source(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use bigip_conf::view_text::full_text;
+    use serde_json::json;
+
     use super::*;
 
     const FILE: &str = include_str!("../tests/fixtures/saved.conf");
@@ -627,6 +692,132 @@ mod tests {
                     "net interface mgmt"
                 ]
             );
+        }
+    }
+
+    /// REST replies of a lab guest, with the text of the same objects in its UCS.
+    fn traffic_objects() -> Vec<(&'static str, Value, &'static str)> {
+        vec![
+            (
+                "ltm virtual-address",
+                json!({ "name": "192.0.2.9", "address": "192.0.2.9", "arp": "enabled",
+                    "icmpEcho": "enabled", "mask": "255.255.255.255" }),
+                "address 192.0.2.9\n arp enabled\n icmp-echo enabled\n mask 255.255.255.255",
+            ),
+            (
+                "ltm monitor http",
+                json!({ "name": "m", "defaultsFrom": "/Common/http", "adaptive": "disabled",
+                    "ipDscp": 0, "interval": 5 }),
+                "adaptive disabled\n defaults-from /Common/http\n interval 5\n ip-dscp 0",
+            ),
+            (
+                "ltm monitor external",
+                json!({ "name": "me", "defaultsFrom": "/Common/external",
+                    "apiRawValues": { "userDefined LABQ": "a \\ c" } }),
+                r#"defaults-from /Common/external
+                   user-defined LABQ "a \\ c""#,
+            ),
+            (
+                "ltm profile client-ssl",
+                json!({ "name": "cs", "defaultsFrom": "/Common/clientssl",
+                    "inheritCaCertkeychain": "true", "inheritCertkeychain": "true",
+                    "certKeyChain": [{ "name": "default", "cert": "/Common/default.crt",
+                        "key": "/Common/default.key" }] }),
+                "cert-key-chain {\n default {\n cert /Common/default.crt\n \
+                 key /Common/default.key\n }\n }\n defaults-from /Common/clientssl\n \
+                 inherit-ca-certkeychain true\n inherit-certkeychain true",
+            ),
+            (
+                "ltm virtual",
+                json!({ "name": "v", "creationTime": "2026-12-24T13:09:41Z",
+                    "lastModifiedTime": "2026-12-24T13:09:41Z",
+                    "serversslUseSni": "disabled", "destination": "/Shop/192.0.2.9:80" }),
+                "creation-time 2026-12-24:13:09:41\n destination /Shop/192.0.2.9:80\n \
+                 last-modified-time 2026-12-24:13:09:41\n serverssl-use-sni disabled",
+            ),
+        ]
+    }
+
+    fn other_objects() -> Vec<(&'static str, Value, &'static str)> {
+        vec![
+            (
+                "net route-domain",
+                json!({ "name": "0", "id": 0,
+                    "vlans": ["/Common/ha", "/Common/server", "/Common/client"] }),
+                "id 0\n vlans {\n /Common/client\n /Common/server\n /Common/ha\n }",
+            ),
+            (
+                "net self",
+                json!({ "name": "s", "address": "192.0.2.1/24", "allowService": ["default"] }),
+                "address 192.0.2.1/24\n allow-service {\n default\n }",
+            ),
+            (
+                "net vlan",
+                json!({ "name": "l", "interfacesReference": { "isSubcollection": true,
+                    "items": [{ "name": "1.1", "fullPath": "1.1", "untagged": true }] } }),
+                "interfaces {\n 1.1 { }\n }",
+            ),
+            (
+                "sys folder",
+                json!({ "name": "s", "deviceGroup": "/Common/dg", "hidden": "false",
+                    "inheritedDevicegroup": "false", "trafficGroup": "/Common/t" }),
+                "device-group /Common/dg\n hidden false\n inherited-devicegroup false\n \
+                 traffic-group /Common/t",
+            ),
+            (
+                "apm policy policy-item",
+                json!({ "name": "i", "color": 1, "itemType": "action", "agents": [
+                    { "name": "/Shop/a", "partition": "Shop", "type": "ending-deny" }] }),
+                "agents {\n /Shop/a {\n type ending-deny\n }\n }\n color 1\n item-type action",
+            ),
+            (
+                "apm policy access-policy",
+                json!({ "name": "p", "defaultEnding": "/Shop/no", "startItem": "/Shop/ent",
+                    "items": [{ "name": "/Shop/ent" }, { "name": "/Shop/no" }] }),
+                "default-ending /Shop/no\n items {\n /Shop/ent { }\n /Shop/no { }\n }\n \
+                 start-item /Shop/ent",
+            ),
+            (
+                "security firewall policy",
+                json!({ "name": "f", "rulesReference": { "isSubcollection": true, "items": [
+                    { "name": "r1", "action": "accept", "ipProtocol": "any",
+                      "description": "a b" }] } }),
+                "rules {\n r1 {\n action accept\n description \"a b\"\n ip-protocol any\n }\n }",
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_rest_reply_equals_its_own_file() {
+        let all = traffic_objects().into_iter().chain(other_objects());
+        for (kind, item, file) in all {
+            let mut item = item;
+            let name = format!("/Shop/{}", item["name"].as_str().unwrap());
+            item["partition"] = json!("Shop");
+            item["fullPath"] = json!(name);
+            let read = full_text(&crate::canned::rest(kind, &item), |_| true);
+            let left_out: Vec<_> = read.left_out.into_iter().collect();
+            let file = format!("{kind} {name} {{\n {file}\n}}\n");
+            let (file, device) = (
+                Side {
+                    text: &file,
+                    unread: None,
+                },
+                Side {
+                    text: &read.text,
+                    unread: Some(&left_out),
+                },
+            );
+            for diff in [compare(file, device), compare(device, file)] {
+                assert!(diff.is_empty(), "{kind}: {:?}", diff.modified);
+                // The SDK reads only the names of the agents.
+                let uncertain: Vec<_> = diff.uncertain.iter().map(String::as_str).collect();
+                let expected: &[&str] = match kind {
+                    "apm policy policy-item" => &["apm policy policy-item agents /Shop/a type"],
+                    _ => &[],
+                };
+                assert_eq!(uncertain, expected);
+            }
         }
     }
 

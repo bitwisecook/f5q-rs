@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
+use base64::Engine as _;
 use russh::keys::PrivateKey;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Server as _, Session};
@@ -153,6 +154,13 @@ fn run(command: &str, saved: &Saved, strict: bool) -> Result<String, String> {
         let saved = saved.lock().unwrap();
         let found: Vec<_> = paths.filter(|path| saved.contains(*path)).collect();
         return Ok(found.join("\n"));
+    }
+    // The copy of an SCF through the shell.
+    if command.starts_with("stat ") && command.contains("/scf/") {
+        return Ok(format!("{}\n", crate::CHECKOUT.len()));
+    }
+    if command.starts_with("dd ") && command.contains("/scf/") {
+        return Ok(base64::engine::general_purpose::STANDARD.encode(crate::CHECKOUT));
     }
     if command.starts_with("rm -f -- ") {
         let paths: Vec<_> = paths.collect();

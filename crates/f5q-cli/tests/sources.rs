@@ -922,6 +922,11 @@ fn a_device_that_needs_a_passphrase_gives_an_encrypted_ucs() {
     let run = fetch(&["--format", "ucs"]);
     assert_eq!(run.code, 2);
     assert!(run.stderr.contains("--passphrase-env"), "{}", run.stderr);
+    assert_eq!(device.saved(), [""; 0]);
+
+    let run = fetch(&["--permit-unencrypted-export"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stderr.contains("not encrypted"), "{}", run.stderr);
 
     // A file from an older version is open to other users.
     std::fs::create_dir_all(&bundle).unwrap();

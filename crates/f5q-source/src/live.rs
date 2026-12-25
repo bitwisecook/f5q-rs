@@ -25,6 +25,7 @@ use f5q_query::supplied::is_supplied;
 use crate::auth::{Credentials, ResolveOptions, resolve_credentials};
 use crate::stanza::{Stanzas, stanzas_of};
 use crate::{Options, rest, ssh};
+use bigip_conf::view_text::full_text;
 
 /// The limit of one REST exchange, in seconds.
 const TIMEOUT: f64 = 30.0;
@@ -266,6 +267,12 @@ impl Live {
         self.written(|object| !is_supplied(object))
     }
 
+    /// Every object and every value that the device gave, for a comparison.
+    #[must_use]
+    pub fn full(&self) -> Stanzas {
+        self.written_by(|view, wanted| full_text(view, wanted), |_| true)
+    }
+
     /// What was read, as configuration text with the version of the device.
     /// Queries read [`Self::views`]. This is for what needs a text, such as a
     /// page that shows it.
@@ -275,6 +282,14 @@ impl Live {
     }
 
     fn written(&self, wanted: impl Fn(Object<'_>) -> bool) -> Stanzas {
+        self.written_by(|view, wanted| stanzas_of(view, wanted), wanted)
+    }
+
+    fn written_by(
+        &self,
+        write: impl Fn(&View, &dyn Fn(Object<'_>) -> bool) -> Stanzas,
+        wanted: impl Fn(Object<'_>) -> bool,
+    ) -> Stanzas {
         let mut all = Stanzas::default();
         if let Some(version) = self.version() {
             let _ = writeln!(all.text, "#TMSH-VERSION: {version}\n");
@@ -293,7 +308,7 @@ impl Live {
                 && object.name().is_some_and(|name| port_lists.contains(name))
         };
         for view in self.read.values().flatten() {
-            let one = stanzas_of(view, |object| wanted(object) && !is_second(object));
+            let one = write(view, &|object| wanted(object) && !is_second(object));
             // The adaptor does not know the name of each secret.
             all.text += &hide_secrets(&one.text).0;
             all.left_out.extend(one.left_out);

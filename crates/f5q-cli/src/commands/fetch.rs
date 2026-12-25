@@ -20,6 +20,7 @@ use bigip_control::secret::SecretValue;
 use bigip_control::{Call, Class, Delivery};
 
 /// Parameters for [`run_fetch`].
+#[expect(clippy::struct_excessive_bools, reason = "each is an option")]
 pub struct FetchArgs<'a> {
     pub host: Option<&'a str>,
     pub user: Option<&'a str>,
@@ -29,6 +30,7 @@ pub struct FetchArgs<'a> {
     pub transport: &'a str,
     pub fmt: &'a str,
     pub passphrase_env: Option<&'a str>,
+    pub permit_unencrypted_export: bool,
     pub insecure: bool,
     pub timeout: Option<f64>,
     pub output: Option<&'a str>,
@@ -192,7 +194,14 @@ fn via_ssh(
         _ => Collect::Scf,
     };
     let timeout = args.timeout.unwrap_or(SSH_TIMEOUT);
-    let collected = ssh::fetch(creds, collect, passphrase, timeout, &name)?;
+    let permit = args.permit_unencrypted_export;
+    let collected = ssh::fetch(creds, collect, passphrase, timeout, &name, permit)?;
+    if collected.unencrypted_export {
+        eprintln!(
+            "warning: the files are not encrypted, and the device does not permit this without \
+             --permit-unencrypted-export"
+        );
+    }
     Ok(FetchResult {
         host: creds.host.clone(),
         transport: "ssh".to_owned(),

@@ -92,10 +92,15 @@ fn read(named: Named) -> Result<Configuration, String> {
             (input.source, from_ucs, Vec::new(), Vec::new())
         }
         Source::Device(device) => {
-            with_supplied = Some(device.text());
-            let saved = device.saved();
-            let left_out = saved.left_out.into_iter().collect();
-            (saved.text, true, device.unread().to_vec(), left_out)
+            let full = device.full();
+            with_supplied = Some(full.text);
+            let left_out = full.left_out.into_iter().collect();
+            (
+                device.saved_text(),
+                true,
+                device.unread().to_vec(),
+                left_out,
+            )
         }
     };
     let config = parse_bigip_conf(&source, "Common");

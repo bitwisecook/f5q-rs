@@ -42,25 +42,36 @@ fn connection(credentials: &Credentials) -> SshConnection {
 
 /// Saves the configuration on the device, copies it, and deletes the files
 /// that the save made. `timeout` is in seconds. Zero is no limit.
+///
+/// A device in FIPS mode or Common Criteria mode gives no file without encryption,
+/// unless `unencrypted` permits it. [`Collected::unencrypted_export`] then says so.
 pub fn fetch(
     credentials: &Credentials,
     collect: Collect,
     passphrase: Option<&SecretValue>,
     timeout: f64,
     name: &str,
+    unencrypted: bool,
 ) -> Result<Collected, String> {
     let name: UcsName = name.parse().map_err(|error| format!("{error}"))?;
     let limit = (timeout > 0.0)
         .then(|| Duration::try_from_secs_f64(timeout))
         .transpose()
         .map_err(|error| error.to_string())?;
-    ssh_collection::fetch(&connection(credentials), collect, &name, passphrase, limit).map_err(
+    let from = connection(credentials);
+    ssh_collection::fetch_with(&from, collect, &name, passphrase, limit, unencrypted).map_err(
         |error| {
             let report = bigip_control::Report::new(&error);
             match error {
                 SshError::ExportForbidden => {
-                    format!("{report}: use --format ucs and --passphrase-env")
+                    format!(
+                        "{report}: use --format ucs and --passphrase-env, or \
+                         --permit-unencrypted-export"
+                    )
                 }
+                SshError::Unencrypted(why) => format!(
+                    "{why}: use --format ucs and --passphrase-env, or --permit-unencrypted-export"
+                ),
                 SshError::Timeout(_) => format!("{report}: use --timeout for more time"),
                 _ => report.to_string(),
             }
