@@ -40,6 +40,8 @@ const DEFAULTS: &[(&str, &[&str])] = &[
     ("status", &["published"]),
     ("translate-address", &["enabled"]),
     ("translate-port", &["enabled"]),
+    // The server listens on every VLAN except those in its list.
+    ("vlans-disabled", &[PRESENT]),
 ];
 
 /// The same for a member of a pool.
@@ -94,6 +96,17 @@ const STATUS: &[(&str, &[&str])] = &[
 /// The settings of a text that a person writes, such as code. A secret in one has
 /// no name, so its value is not shown if the text sounds like it has one.
 const FREE_TEXT: [&str; 6] = ["args", "code", "definition", "records", "run", "send"];
+
+/// Settings that REST does not give, or that the SDK does not read from it.
+const NOT_GIVEN: &[(&str, &[&str])] = &[
+    (
+        "apm policy agent response-analytics",
+        &["excluded-content-types"],
+    ),
+    ("cm device-group", &["hidden"]),
+    ("cm trust-domain", &["ca-devices", "guid"]),
+    ("ltm profile client-ssl", &["inherit-ca-certkeychain"]),
+];
 
 /// Kinds that show the same objects under two names, and the one to use.
 const SAME_KIND: &[(&str, &str)] = &[
@@ -348,7 +361,7 @@ fn inventory(
         let hidden = hidden_settings(body);
         let shown = hide_in_block(&kind, body);
         let mut settings = settings.unwrap_or_else(|| settings::of_block(&shown));
-        settings.add_entries(&shown);
+        settings.add_unread(&shown);
         // The folder gives this status, and a file does not repeat it.
         if kind == "ltm policy" && path.contains("/Drafts/") {
             let status = settings.stated.entry("status".to_owned());
@@ -520,8 +533,41 @@ impl Pair<'_> {
                 .any(|one| *one == format!("{} {setting}", stating.kind))
         };
         let first = name.split(' ').next().unwrap_or(name);
-        if left_out(first) {
+        let not_given = |(kind, settings): &(&str, &[&str])| {
+            device(1 - at).is_some() && *kind == stating.kind && settings.contains(&first)
+        };
+        if left_out(first) || NOT_GIVEN.iter().any(not_given) {
             return Other::Unknown;
+        }
+        // The SDK gives no chain that a profile inherits.
+        let chain = |side: &Entry| {
+            let mut paths = side.settings.stated.keys();
+            paths.any(|path| path.starts_with("cert-key-chain "))
+        };
+        let own_certificate = silent.settings.stated.contains_key("cert");
+        if first == "cert-key-chain"
+            && !own_certificate
+            && !chain(silent)
+            && device(1 - at).is_some()
+        {
+            return Other::Unknown;
+        }
+        // The SDK gives a chain that repeats the certificate and the key of the
+        // profile only as these two.
+        if let Some(chain) = name.strip_prefix("cert-key-chain ")
+            && let Some((_, setting)) = chain.split_once(' ')
+            && let Some(own) = silent.settings.stated.get(setting)
+        {
+            return Other::Value(own.clone());
+        }
+        if matches!(name, "cert" | "chain" | "key") {
+            let stated = &silent.settings.stated;
+            let chain = |(path, _): &(&String, &String)| {
+                path.starts_with("cert-key-chain ") && path.rsplit(' ').next() == Some(name)
+            };
+            if let Some((_, value)) = stated.iter().find(chain) {
+                return Other::Value(value.clone());
+            }
         }
         // A device gives only the names of the entries in some lists.
         let only_name = |(end, _): (usize, &str)| {
@@ -539,6 +585,14 @@ impl Pair<'_> {
             return Other::Unknown;
         }
         if value == PRESENT {
+            let inside = format!("{name} ");
+            let mut next = silent.settings.stated.range(inside.clone()..);
+            if next
+                .next()
+                .is_some_and(|(path, _)| path.starts_with(&inside))
+            {
+                return Other::Value(value.to_owned());
+            }
             let word = name.rsplit(' ').next().unwrap_or(name);
             let is_switch = matches!(word, "enabled" | "disabled");
             return if is_switch && device(at).is_some() {
@@ -711,9 +765,27 @@ mod tests {
                 "adaptive disabled\n defaults-from /Common/http\n interval 5\n ip-dscp 0",
             ),
             (
+                "cm trust-domain",
+                json!({ "name": "Root", "caDevices": ["/Common/a"],
+                    "caDevicesReference": [{ "link": "https://localhost/mgmt/tm/cm/device/a" }],
+                    "trustGroup": "/Common/g" }),
+                "ca-devices { /Common/a }\n guid 3e7b\n trust-group /Common/g",
+            ),
+            (
+                "ltm profile client-ssl",
+                json!({ "name": "own", "defaultsFrom": "/Common/clientssl",
+                    "cert": "/Common/default.crt", "key": "/Common/default.key",
+                    "certKeyChain": [{ "name": "default", "appService": "none",
+                        "cert": "/Common/default.crt", "chain": "none",
+                        "key": "/Common/default.key", "usage": "SERVER" }] }),
+                "cert-key-chain {\n default {\n \
+                 cert /Common/default.crt\n key /Common/default.key\n }\n }\n \
+                 defaults-from /Common/clientssl\n inherit-certkeychain true",
+            ),
+            (
                 "ltm monitor external",
                 json!({ "name": "me", "defaultsFrom": "/Common/external",
-                    "apiRawValues": { "userDefined LABQ": "a \\ c" } }),
+                    "apiRawValues": { "userDefined LABQ": r"a \\ c" } }),
                 r#"defaults-from /Common/external
                    user-defined LABQ "a \\ c""#,
             ),
@@ -730,7 +802,7 @@ mod tests {
             (
                 "ltm virtual",
                 json!({ "name": "v", "creationTime": "2026-12-24T13:09:41Z",
-                    "lastModifiedTime": "2026-12-24T13:09:41Z",
+                    "lastModifiedTime": "2026-12-24T13:09:41Z", "vlansDisabled": true,
                     "serversslUseSni": "disabled", "destination": "/Shop/192.0.2.9:80" }),
                 "creation-time 2026-12-24:13:09:41\n destination /Shop/192.0.2.9:80\n \
                  last-modified-time 2026-12-24:13:09:41\n serverssl-use-sni disabled",
@@ -810,10 +882,19 @@ mod tests {
             );
             for diff in [compare(file, device), compare(device, file)] {
                 assert!(diff.is_empty(), "{kind}: {:?}", diff.modified);
-                // The SDK reads only the names of the agents.
+                // The SDK reads only the names of the agents. The others are not in REST.
                 let uncertain: Vec<_> = diff.uncertain.iter().map(String::as_str).collect();
-                let expected: &[&str] = match kind {
-                    "apm policy policy-item" => &["apm policy policy-item agents /Shop/a type"],
+                let expected: &[&str] = match name.as_str() {
+                    "/Shop/i" => &["apm policy policy-item agents /Shop/a type"],
+                    "/Shop/cs" => &[
+                        "ltm profile client-ssl cert-key-chain default cert",
+                        "ltm profile client-ssl cert-key-chain default key",
+                    ],
+                    "/Shop/own" => &["ltm profile client-ssl cert-key-chain default usage"],
+                    "/Shop/Root" => &[
+                        "cm trust-domain ca-devices /Common/a",
+                        "cm trust-domain guid",
+                    ],
                     _ => &[],
                 };
                 assert_eq!(uncertain, expected);

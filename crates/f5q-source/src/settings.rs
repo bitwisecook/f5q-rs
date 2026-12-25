@@ -47,18 +47,20 @@ pub struct Settings {
     pub defaults: BTreeMap<String, String>,
     /// The lists that the SDK reads as names, without what is in an entry.
     pub names: BTreeSet<String>,
+    /// What the device sets itself, so it is in no comparison.
+    device: BTreeSet<String>,
 }
 
 impl Settings {
-    /// Adds what the entries of [`Self::names`] have in the text of the object.
-    pub fn add_entries(&mut self, body: &str) {
-        if self.names.is_empty() || !body.contains('{') {
-            return;
-        }
+    /// Adds what the text of the object states and the SDK does not give: other
+    /// settings, and what the entries of [`Self::names`] have.
+    pub fn add_unread(&mut self, body: &str) {
+        let first = |path: &str| path.split(' ').next().unwrap_or(path).to_owned();
+        let read: BTreeSet<String> = self.stated.keys().map(|path| first(path)).collect();
         for (path, value) in of_block(body).stated {
-            let mut words = path.split(' ');
-            let is_list = words.next().is_some_and(|list| self.names.contains(list));
-            if is_list && words.nth(1).is_some() {
+            let name = first(&path);
+            let in_entry = self.names.contains(&name) && path.split(' ').count() > 2;
+            if in_entry || !read.contains(&name) && !self.device.contains(&name) {
                 self.stated.insert(path, value);
             }
         }
@@ -109,8 +111,27 @@ fn view(text: String, kinds: &[&str]) -> Option<View> {
     let driver = ArchiveDriver::new(Connection::bytes("text", text.into_bytes()));
     let adaptor = Adaptor::open([("text", driver)], Providers::in_memory()).ok()?;
     let device = adaptor.device("text").ok()?;
-    let read = Read::all_of(kinds.iter().copied()).partial();
-    device.load(&Call::new(), read).ok()
+    let load = |kinds: &[&str]| {
+        let read = Read::all_of(kinds.iter().copied()).partial();
+        device.load(&Call::new(), read)
+    };
+    load(kinds).or_else(|_| load(&known(kinds))).ok()
+}
+
+/// The kinds that the SDK knows. It refuses to read any if it does not know one.
+fn known<'a>(kinds: &[&'a str]) -> Vec<&'a str> {
+    let driver = ArchiveDriver::new(Connection::bytes("text", Vec::new()));
+    let Ok(adaptor) = Adaptor::open([("text", driver)], Providers::in_memory()) else {
+        return Vec::new();
+    };
+    let Ok(device) = adaptor.device("text") else {
+        return Vec::new();
+    };
+    let is_known = |kind: &&str| {
+        let read = Read::all_of([*kind]).partial();
+        device.load(&Call::new(), read).is_ok()
+    };
+    kinds.iter().copied().filter(is_known).collect()
 }
 
 fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Settings) {
@@ -121,10 +142,17 @@ fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Setting
             key.split_once('/').is_some_and(|(list, _)| list == &**name) || &**name == "members"
         });
         let field = known.and_then(|known| known.get(name));
-        if in_parts || field.is_some_and(|field| field.device) {
+        // The catalogue gives a setting in a block as `block.setting`.
+        let name = field
+            .map_or(&**name, |field| &*field.tmsh)
+            .replace('.', " ");
+        if field.is_some_and(|field| field.device) {
+            out.device.insert(format!("{start}{name}"));
             continue;
         }
-        let name = field.map_or(&**name, |field| &*field.tmsh);
+        if in_parts {
+            continue;
+        }
         let path = format!("{start}{name}");
         match state {
             FieldState::Known { value, origin } => match origin {
@@ -134,6 +162,8 @@ fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Setting
                     }
                     add_value(value, path, &mut out.stated);
                 }
+                // The device names the bundle in the partition of the profile.
+                Origin::Default { .. } if path == "citrix-client-bundle" => {}
                 Origin::Default { .. } => add_value(value, path, &mut out.defaults),
                 Origin::Inherited { .. } | Origin::Calculated => {}
             },
@@ -237,4 +267,17 @@ fn add_block(body: &str, start: &str, out: &mut BTreeMap<String, String>) {
 fn is_name(key: &str) -> bool {
     !key.starts_with(|c: char| c.is_ascii_lowercase())
         || key.contains(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kind_that_the_sdk_does_not_know_does_not_stop_the_others() {
+        let text = "foo bar /Shop/x {\n    a b\n}\nltm pool /Shop/p {\n    description x\n}\n";
+        let all = read(text, &["foo bar", "ltm pool"]);
+        let kinds: Vec<_> = all.keys().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(kinds, ["ltm pool"]);
+    }
 }
