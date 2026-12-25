@@ -30,7 +30,7 @@ pub struct FetchArgs<'a> {
     pub fmt: &'a str,
     pub passphrase_env: Option<&'a str>,
     pub insecure: bool,
-    pub timeout: f64,
+    pub timeout: Option<f64>,
     pub output: Option<&'a str>,
     pub no_prompt: bool,
     pub print_path: bool,
@@ -128,6 +128,13 @@ fn passphrase(args: &FetchArgs) -> Result<Option<SecretValue>, String> {
 const REST_REFUSED: &str = "live iControl REST mutation is disabled: it would save \
     the running configuration to make a UCS. Use --transport ssh.";
 
+/// The limit of one request, in seconds.
+const REST_TIMEOUT: f64 = 120.0;
+
+/// The limit of the save and the copy together. A UCS with the packages of AS3
+/// and FAST has 274 MB, and 120 seconds were not enough for it.
+const SSH_TIMEOUT: f64 = 1800.0;
+
 /// Dispatch the transport. `auto` uses SSH only when the REST port did not
 /// answer, so a refusal of the device is not hidden by a second login.
 fn fetch_scf(
@@ -144,7 +151,7 @@ fn fetch_scf(
 
 /// Whether the REST port of the device answers, from a read of the version.
 fn rest_answers(creds: &Credentials, args: &FetchArgs) -> Result<bool, String> {
-    let driver = rest::driver(creds, args.insecure, args.timeout)?;
+    let driver = rest::driver(creds, args.insecure, args.timeout.unwrap_or(REST_TIMEOUT))?;
     match driver.get(&Call::new(), "/mgmt/tm/sys/version") {
         Ok(_) => Ok(true),
         Err(problem)
@@ -184,7 +191,8 @@ fn via_ssh(
         "both" => Collect::Both,
         _ => Collect::Scf,
     };
-    let collected = ssh::fetch(creds, collect, passphrase, args.timeout, &name)?;
+    let timeout = args.timeout.unwrap_or(SSH_TIMEOUT);
+    let collected = ssh::fetch(creds, collect, passphrase, timeout, &name)?;
     Ok(FetchResult {
         host: creds.host.clone(),
         transport: "ssh".to_owned(),

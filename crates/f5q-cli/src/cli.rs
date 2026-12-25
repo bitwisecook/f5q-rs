@@ -662,9 +662,10 @@ pub enum Command {
         /// Skip TLS certificate verification (default: yes — BIG-IP self-signs).
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
         insecure: bool,
-        /// Per-request timeout in seconds (default: 120).
-        #[arg(long, default_value_t = 120.0, value_name = "SECS")]
-        timeout: f64,
+        /// Timeout in seconds, for one request over REST (default: 120), or for the full save and
+        /// copy over SSH (default: 1800). 0 is no limit.
+        #[arg(long, value_name = "SECS")]
+        timeout: Option<f64>,
         /// Write artefacts to DIR.  Pass `-` to stream the SCF to stdout.
         #[arg(long, short = 'o', value_name = "DIR")]
         output: Option<String>,

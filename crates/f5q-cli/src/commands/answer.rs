@@ -91,7 +91,7 @@ pub(crate) fn answer_each(
     Ok(Answer { text, code })
 }
 
-/// One configuration, and for a device the kinds that it refused.
+/// One configuration, and for a device the kinds and fields that it has not.
 pub(crate) struct One {
     pub uri: String,
     pub text: String,
@@ -135,7 +135,8 @@ fn read_remote(input: &str, sources: &SourceArgs) -> Result<Vec<One>, String> {
     }
     let each = all.found.into_iter().flat_map(|one| {
         // A file in an estate is not a device.
-        let unread = one.with_supplied.is_some().then_some(one.unread);
+        let unread = [one.unread, one.left_out].concat();
+        let unread = one.with_supplied.is_some().then_some(unread);
         let with_supplied = one.with_supplied;
         one.loaded.into_iter().map(move |loaded| One {
             uri: loaded.uri,

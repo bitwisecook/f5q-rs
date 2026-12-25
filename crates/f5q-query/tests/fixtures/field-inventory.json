@@ -3000,7 +3000,7 @@
           "expiration-string": "Jun  4 12:00:00 2026 GMT",
           "expiration-date": "1780574400",
           "fingerprint": "SHA256/3F:8A:1C:44:9B:02:D7:6E:15:A0:BB:73:C9:2E:50:81:D4:6F:AA:37:12:8E:C5:90:64:1B:E8:2D:79:F3:06:55",
-          "serial-number": "4886718345",
+          "serial-number": "0123456789",
           "version": "3",
           "key-type": "rsa-public",
           "certificate-key-size": "2048"
@@ -3019,7 +3019,7 @@
           "expiration-string": "Jan  1 00:00:00 2025 GMT",
           "expiration-date": "1735689600",
           "fingerprint": "SHA256/C1:07:52:E9:38:4D:6B:AA:90:11:F5:23:87:CE:44:1D:69:B2:30:5C:78:E1:9F:02:A6:3B:D8:41:56:70:2C:93",
-          "serial-number": "4886718346",
+          "serial-number": "012345678A",
           "version": "3",
           "key-type": "rsa-public",
           "certificate-key-size": "1024"

@@ -14,6 +14,7 @@ pub mod estate;
 pub mod input;
 pub mod live;
 pub mod rest;
+mod settings;
 pub mod ssh;
 pub mod stanza;
 

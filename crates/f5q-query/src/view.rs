@@ -272,11 +272,18 @@ fn targets(object: Object<'_>) -> Vec<Object<'_>> {
         .into_iter()
         .filter_map(|link| Some((link.field, link.via, link.target.ok()?)))
         .collect();
+    // The registry has the property of the owner for an entry of its list, such
+    // as a profile of a virtual server.
+    let top = std::iter::successors(Some(object), |one| one.parent()).last();
+    let top = top.unwrap_or(object).kind();
+    let list = object.kind().as_str().strip_prefix(top.as_str());
+    let list = list.and_then(|rest| rest.split_whitespace().next());
+    let owner = registry_kind(top).unwrap_or_default();
     let named = |field: &str, target: Object<'_>| {
-        let owner = registry_kind(object.kind()).unwrap_or_default();
         let property = kebab(field.strip_suffix("Reference").unwrap_or(field));
+        let property = list.unwrap_or(&property);
         registry_kind(target.kind())
-            .is_some_and(|kind| reference_targets(owner, &property).contains(&kind))
+            .is_some_and(|kind| reference_targets(owner, property).contains(&kind))
     };
     links
         .iter()

@@ -36,10 +36,25 @@ pub fn run_diff(
             kinds.join(", ")
         );
     }
-    eprintln!(
-        "note: diff compares the main settings of an object, such as the members of a pool, and \
-         not every setting"
-    );
+    if !report.uncertain.is_empty() {
+        let all = report.uncertain.len();
+        let some: Vec<_> = report
+            .uncertain
+            .iter()
+            .take(10)
+            .map(String::as_str)
+            .collect();
+        eprintln!(
+            "warning: {all} setting(s) can differ, because only one side states them and F5Q does \
+             not know the default: {}{}",
+            some.join(", "),
+            if all > some.len() {
+                " and more, see --json"
+            } else {
+                ""
+            }
+        );
+    }
     if let Some(first) = report.hidden_secrets.first() {
         eprintln!(
             "warning: {} secret(s) not compared, because one side hides them, the first is {} {}: {}",

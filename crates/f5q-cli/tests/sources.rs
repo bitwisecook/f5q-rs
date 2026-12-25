@@ -874,6 +874,18 @@ fn a_configuration_saved_by_tmsh_answers_like_the_archive() {
 }
 
 #[test]
+fn a_fetch_that_takes_too_long_names_the_option() {
+    let device = ssh::Endpoint::start();
+    let port = device.port.to_string();
+    let mut args = vec!["fetch", "--transport", "ssh", "--host", "127.0.0.1"];
+    args.extend(["--ssh-port", &port, "--user", USER, "--no-prompt"]);
+    args.extend(["--timeout", "0.001", "-o", "-"]);
+    let run = f5(&args, b"", &Scratch::new().0);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(run.stderr.contains("--timeout"), "{}", run.stderr);
+}
+
+#[test]
 fn a_device_that_needs_a_passphrase_gives_an_encrypted_ucs() {
     let device = ssh::Endpoint::start_strict();
     let port = device.port.to_string();

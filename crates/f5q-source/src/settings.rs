@@ -1,0 +1,182 @@
+// Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+// SPDX-License-Identifier: MIT
+
+//! Every setting of the objects in a configuration text, for a comparison.
+
+use std::collections::BTreeMap;
+
+use bigip_conf::hide::hide_secrets;
+use bigip_conf_tree::tmsh;
+use bigip_control::blocking::{Adaptor, Providers};
+use bigip_control::driver::archive::ArchiveDriver;
+use bigip_control::transport::Connection;
+use bigip_control::{Call, Read, View};
+use bigip_object::{FieldState, Observation, Origin, Schema, Value};
+
+/// The value of an entry that has only a name, such as a member of a pool.
+pub const PRESENT: &str = "present";
+
+/// The value of a setting whose block has nothing in it.
+pub const EMPTY: &str = "{ }";
+
+/// The settings of one object. A setting in a block has the names of the block
+/// first, such as `members /Shop/192.0.2.1:80 ratio`.
+#[derive(Debug, Default)]
+pub struct Settings {
+    /// What the text states. A value of `none` is empty.
+    pub stated: BTreeMap<String, String>,
+    /// The defaults of what it does not state, as far as the SDK knows them.
+    pub defaults: BTreeMap<String, String>,
+}
+
+/// The settings of each object, by kind and name.
+pub type All = BTreeMap<(String, String), Settings>;
+
+/// Reads a text as the SDK reads an archive, so that two texts that write a
+/// value differently give the same one. It is empty if the SDK cannot read it.
+pub fn read(text: &str, kinds: &[&str]) -> All {
+    let text = hide_secrets(text).0;
+    let Some(view) = view(text, kinds) else {
+        return All::new();
+    };
+    let mut all = All::new();
+    for (key, one) in view.observations() {
+        let mut settings = Settings::default();
+        add_object(one, "", view.schema(), &mut settings);
+        let name = key.name.as_ref().map(ToString::to_string);
+        all.insert(
+            (key.kind.as_str().to_owned(), name.unwrap_or_default()),
+            settings,
+        );
+    }
+    all
+}
+
+/// The settings of a block that the SDK does not read.
+pub fn of_block(body: &str) -> Settings {
+    let mut settings = Settings::default();
+    add_block(body, "", &mut settings.stated);
+    settings
+}
+
+fn view(text: String, kinds: &[&str]) -> Option<View> {
+    let driver = ArchiveDriver::new(Connection::bytes("text", text.into_bytes()));
+    let adaptor = Adaptor::open([("text", driver)], Providers::in_memory()).ok()?;
+    let device = adaptor.device("text").ok()?;
+    let read = Read::all_of(kinds.iter().copied()).partial();
+    device.load(&Call::new(), read).ok()
+}
+
+fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Settings) {
+    let known = schema.get(&one.key.kind);
+    for (name, state) in &one.fields {
+        // The parts of the object have these with their own settings.
+        let in_parts = one.parts.keys().any(|key| {
+            key.split_once('/').is_some_and(|(list, _)| list == &**name) || &**name == "members"
+        });
+        let field = known.and_then(|known| known.get(name));
+        if in_parts || field.is_some_and(|field| field.device) {
+            continue;
+        }
+        let name = field.map_or(&**name, |field| &*field.tmsh);
+        let path = format!("{start}{name}");
+        match state {
+            FieldState::Known { value, origin } => match origin {
+                Origin::Explicit => add_value(value, path, &mut out.stated),
+                Origin::Default { .. } => add_value(value, path, &mut out.defaults),
+                Origin::Inherited { .. } | Origin::Calculated => {}
+            },
+            FieldState::Opaque(text) => add_text(text, path, &mut out.stated),
+            FieldState::ExplicitNull => {
+                out.stated.insert(path, String::new());
+            }
+            // Without a value, a link has no target.
+            FieldState::Unset => {
+                let is_link = field.is_some_and(|field| !field.form.targets().is_empty());
+                if is_link || matches!(&*path, "description" | "app-service") {
+                    out.defaults.insert(path, String::new());
+                }
+            }
+            FieldState::Unread(_) => {}
+        }
+    }
+    for (key, part) in &one.parts {
+        // The key of a member is its name, and another part has its list first.
+        let path = match key.split_once('/') {
+            Some(("", _)) | None => format!("{start}members {key}"),
+            Some((list, name)) => format!("{start}{list} {name}"),
+        };
+        // The device made this member from the answer of a DNS server.
+        if matches!(part.fields.get("ephemeral"), Some(state) if state_text(state) == "true") {
+            continue;
+        }
+        add_object(part, &format!("{path} "), schema, out);
+        out.stated.insert(path, PRESENT.to_owned());
+    }
+}
+
+fn state_text(state: &FieldState) -> String {
+    match state {
+        FieldState::Known { value, .. } => value.to_string(),
+        FieldState::Opaque(text) => text.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn add_value(value: &Value, path: String, out: &mut BTreeMap<String, String>) {
+    match value {
+        Value::List(items) => {
+            let mut items: Vec<_> = items.iter().map(ToString::to_string).collect();
+            // iRules run in their order.
+            if !path.ends_with("rules") {
+                items.sort();
+            }
+            out.insert(path, items.join(", "));
+        }
+        Value::Text(text) => add_text(text, path, out),
+        other => {
+            out.insert(path, other.to_string());
+        }
+    }
+}
+
+fn add_text(text: &str, path: String, out: &mut BTreeMap<String, String>) {
+    let text = text.trim();
+    let block = text.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
+    if let Some(block) = block {
+        if block.trim().is_empty() {
+            out.insert(path, String::new());
+        } else {
+            add_block(block, &format!("{path} "), out);
+        }
+        return;
+    }
+    let text = tmsh::unquote(text);
+    let text = if text == "none" { "" } else { text };
+    out.insert(path, text.to_owned());
+}
+
+fn add_block(body: &str, start: &str, out: &mut BTreeMap<String, String>) {
+    for setting in tmsh::settings(body) {
+        let path = format!("{start}{}", tmsh::unquote(&setting.key));
+        let is_entry = setting.value.trim().is_empty() || is_name(&setting.key);
+        if is_entry {
+            out.insert(path.clone(), PRESENT.to_owned());
+        }
+        if !setting.value.trim().is_empty() {
+            let mut inner = BTreeMap::new();
+            add_text(&setting.value, path.clone(), &mut inner);
+            if inner.get(&path).is_some_and(String::is_empty) && setting.value.starts_with('{') {
+                let value = if is_entry { PRESENT } else { EMPTY };
+                inner.insert(path, value.to_owned());
+            }
+            out.extend(inner);
+        }
+    }
+}
+
+/// Whether a key of a block is the name of an entry and not a word of tmsh.
+fn is_name(key: &str) -> bool {
+    !key.starts_with(|c: char| c.is_ascii_lowercase())
+        || key.contains(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+}

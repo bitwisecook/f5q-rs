@@ -61,6 +61,7 @@ pub fn fetch(
                 SshError::ExportForbidden => {
                     format!("{report}: use --format ucs and --passphrase-env")
                 }
+                SshError::Timeout(_) => format!("{report}: use --timeout for more time"),
                 _ => report.to_string(),
             }
         },

@@ -10,48 +10,39 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use bigip_conf::canonical::Canon;
-use bigip_conf::hide::{HIDDEN, SecretValue, secrets_in_block};
-use bigip_conf::parser::{BigipConfig, parse_bigip_conf};
+use bigip_conf::hide::{HIDDEN, SecretValue, hide_in_block, places_to_check, secrets_in_block};
+use bigip_conf::parser::parse_bigip_conf;
 use f5q_query::supplied::is_supplied;
 use f5q_query::view::{TextSource, listed_partition, read_view};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::live::is_read;
+use crate::settings::{self, EMPTY, PRESENT, Settings};
 
 /// One of the two configurations.
 #[derive(Clone, Copy)]
 pub struct Side<'a> {
     /// SCF text.
     pub text: &'a str,
-    /// For a device, the kinds that it refused. For a file, none.
+    /// For a file, none. For a device, the kinds that it refused, and `kind
+    /// field` for each field that its text leaves out.
     pub unread: Option<&'a [String]>,
 }
 
-/// Fields compared inside a modified object.
-const INTERESTING_FIELDS: &[&str] = &[
-    "destination",
-    "pool",
-    "rules",
-    "profiles",
-    "persist",
-    "snatpool",
-    "source_address_translation",
-    "members",
-    "monitor",
-    "load_balancing_mode",
-    "address",
-    "kind",
-    "value_type",
-    "records",
-    "monitor_type",
-    "persistence_type",
-    "profile_type",
-    "source",
+/// Defaults that the SDK does not have, by the end of the name of a setting.
+const DEFAULTS: &[(&str, &[&str])] = &[
+    ("destination", &["*:*"]),
+    ("load-balancing-mode", &["round-robin"]),
+    ("source", &["0.0.0.0/0", "::/0"]),
+    ("source-address-translation type", &[""]),
+    // The status of a policy. The SDK has the one of a new draft.
+    ("status", &["published"]),
+    ("translate-address", &["enabled"]),
+    ("translate-port", &["enabled"]),
 ];
 
-/// The settings of a pool member with their defaults, and the fields that are
-/// a status of a running device.
+/// The same for a member of a pool.
 const MEMBER_DEFAULTS: &[(&str, &[&str])] = &[
     ("connection-limit", &["0"]),
     ("delay-timeout", &["0"]),
@@ -63,10 +54,16 @@ const MEMBER_DEFAULTS: &[(&str, &[&str])] = &[
     ("priority-group", &["0"]),
     ("rate-limit", &["disabled", "0"]),
     ("ratio", &["1"]),
-    ("session", &["user-enabled", "monitor-enabled"]),
+];
+
+/// What the `session` and `state` of a node or a member are without a decision
+/// of a person. The device sets them from the answers of its monitors.
+const STATUS: &[(&str, &[&str])] = &[
+    ("session", &["", "user-enabled", "monitor-enabled"]),
     (
         "state",
         &[
+            "",
             "user-up",
             "up",
             "down",
@@ -78,12 +75,9 @@ const MEMBER_DEFAULTS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The defaults of [`INTERESTING_FIELDS`]. An empty value is the same as one.
-const DEFAULTS: &[(&str, &[&str])] = &[
-    ("load_balancing_mode", &["round-robin"]),
-    ("destination", &["*:*"]),
-    ("source", &["0.0.0.0/0", "::/0"]),
-];
+/// The settings of a text that a person writes, such as code. A secret in one has
+/// no name, so its value is not shown if the text sounds like it has one.
+const FREE_TEXT: [&str; 6] = ["args", "code", "definition", "records", "run", "send"];
 
 /// Kinds that show the same objects under two names, and the one to use.
 const SAME_KIND: &[(&str, &str)] = &[
@@ -102,25 +96,27 @@ const SAME_KIND: &[(&str, &str)] = &[
 /// Objects that only a device or only a file gives.
 const ONE_SIDED: [(&str, &str); 2] = [("auth user", "root"), ("net interface", "mgmt")];
 
-/// Map a `Placed.table_name` to the diff "kind".
-fn table_to_kind(table: &str) -> Option<&'static str> {
-    match table {
-        "virtual_servers" => Some("virtual"),
-        "pools" => Some("pool"),
-        "nodes" => Some("node"),
-        "profiles" => Some("profile"),
-        "monitors" => Some("monitor"),
-        "data_groups" => Some("data-group"),
-        "snat_pools" => Some("snatpool"),
-        "persistence" => Some("persistence"),
-        "rules" => Some("rule"),
-        _ => None,
+/// The short name of a kind.
+fn short_kind(kind: &str) -> &str {
+    let mut words = kind.split(' ');
+    match (words.next(), words.next()) {
+        (
+            Some("ltm"),
+            Some(
+                family @ ("virtual" | "pool" | "node" | "profile" | "monitor" | "data-group"
+                | "snatpool" | "persistence" | "rule"),
+            ),
+        ) => family,
+        _ => kind,
     }
 }
 
 /// An object of a configuration.
 struct Entry {
-    fields: Value,
+    kind: String,
+    settings: Settings,
+    /// A person can have written a secret in its text.
+    check: bool,
     secrets: Vec<SecretValue>,
     /// The settings with a hidden secret.
     hidden: BTreeSet<String>,
@@ -133,7 +129,7 @@ type Inventory = BTreeMap<(String, String), Entry>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct FieldChange {
-    pub field: &'static str,
+    pub field: String,
     pub before: String,
     pub after: String,
 }
@@ -174,6 +170,10 @@ pub struct Diff {
     /// Secrets that are not the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<Secret>,
+    /// Settings that only one side states, with a default that is not known.
+    /// Nobody can tell if they are the same.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub uncertain: BTreeSet<String>,
     /// Secrets that one side hides. A device always hides them.
     #[serde(skip)]
     pub hidden_secrets: Vec<Secret>,
@@ -232,7 +232,13 @@ pub fn compare(before: Side<'_>, after: Side<'_>) -> Diff {
     diff.removed = only(&a, &b, "removed");
     for (key, entry) in &a {
         let Some(other) = b.get(key) else { continue };
-        let fields = changed_fields(&entry.fields, &other.fields);
+        let pair = Pair {
+            before: entry,
+            after: other,
+            inventories: [&a, &b],
+            sides,
+        };
+        let fields = pair.changes(&mut diff.uncertain);
         if !fields.is_empty() {
             diff.modified
                 .push(change(&key.0, &key.1, "modified", fields));
@@ -272,7 +278,7 @@ fn inventory(
     refused: &impl Fn(&str) -> bool,
     not_compared: &mut BTreeSet<String>,
 ) -> Inventory {
-    let config: BigipConfig = parse_bigip_conf(text, "Common");
+    let config = parse_bigip_conf(text, "Common");
     let partition = listed_partition(text);
     let source = TextSource {
         uri: "",
@@ -286,17 +292,24 @@ fn inventory(
         .filter_map(|object| Some((object.kind().as_str(), object.name()?)))
         .collect();
 
-    let mut typed = BTreeMap::new();
-    for placed in &config.objects {
-        if let Some(kind) = table_to_kind(placed.table_name) {
-            typed.insert((kind, placed.full_path.as_str()), &placed.object);
-        }
-    }
+    let kinds: BTreeSet<String> = config
+        .generic_objects
+        .iter()
+        .map(|(_, object)| format!("{} {}", object.module, object.object_type))
+        .collect();
+    let kinds: Vec<_> = kinds.iter().map(String::as_str).collect();
+    let mut settings = settings::read(text, &kinds);
+    let to_check: HashSet<String> = places_to_check(text).into_iter().collect();
     let mut inventory = Inventory::new();
     for (_, object) in &config.generic_objects {
         let (module, path) = (object.module.as_str(), object.identifier.as_str());
         let mut kind = format!("{module} {}", object.object_type);
         let is_ours = supplied.contains(&(kind.as_str(), path));
+        let check = to_check.contains(&format!("{kind} {path}"));
+        let leaf = path.rsplit('/').next().unwrap_or(path);
+        let settings = [path.to_owned(), leaf.to_owned(), format!("/Common/{path}")]
+            .into_iter()
+            .find_map(|name| settings.remove(&(kind.clone(), name)));
         if let Some((_, other)) = SAME_KIND.iter().find(|(one, _)| *one == kind) {
             (*other).clone_into(&mut kind);
         }
@@ -317,22 +330,13 @@ fn inventory(
         let body = body.rsplit_once('}').map_or(body, |(body, _)| body);
         let secrets = secrets_in_block(&kind, body);
         let hidden = hidden_settings(body);
-        let family = object.object_type.split(' ').next().unwrap_or_default();
-        let known = typed
-            .get_key_value(&(family, path))
-            .filter(|_| module == "ltm");
-        let (kind, fields) = match known {
-            Some(((family, _), object)) => {
-                let mut fields = object.canon_fields();
-                offsets_to_text(&mut fields, text);
-                ((*family).to_owned(), fields)
-            }
-            None => (kind, Value::Null),
-        };
+        let settings = settings.unwrap_or_else(|| settings::of_block(&hide_in_block(&kind, body)));
         inventory.insert(
-            (kind, path.to_owned()),
+            (short_kind(&kind).to_owned(), path.to_owned()),
             Entry {
-                fields,
+                kind,
+                settings,
+                check,
                 secrets,
                 hidden,
                 own,
@@ -384,33 +388,6 @@ fn hidden_settings(block: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Puts the text in place of its position, because an object can be at another
-/// position and still be the same.
-fn offsets_to_text(value: &mut Value, text: &str) {
-    match value {
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|item| offsets_to_text(item, text)),
-        Value::Object(fields) => {
-            for (name, field) in fields {
-                if name != "field_offsets" {
-                    offsets_to_text(field, text);
-                    continue;
-                }
-                let offsets = field.get_mut("m").and_then(Value::as_object_mut);
-                for offset in offsets.into_iter().flat_map(|all| all.values_mut()) {
-                    let at = |end: usize| usize::try_from(offset["t"][end].as_u64()?).ok();
-                    let found = at(0).zip(at(1)).and_then(|(from, to)| text.get(from..to));
-                    if let Some(found) = found {
-                        *offset = found.into();
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
 /// The settings with other secrets, and whether one side hides them.
 fn changed_secrets<'a>(before: &'a Entry, after: &'a Entry) -> Vec<(&'a str, bool)> {
     let sides = [before, after];
@@ -431,108 +408,178 @@ fn changed_secrets<'a>(before: &'a Entry, after: &'a Entry) -> Vec<(&'a str, boo
     changed.collect()
 }
 
-/// Compare the interesting fields of two objects.
-fn changed_fields(before: &Value, after: &Value) -> Vec<FieldChange> {
-    let mut changes = Vec::new();
-    for &field in INTERESTING_FIELDS {
-        let (b, a) = (field_value(before, field), field_value(after, field));
-        let is_default = |value: &str| value.is_empty() || is_one_of(DEFAULTS, field, value);
-        let same = b == a || (b.is_empty() || a.is_empty()) && is_default(&b) && is_default(&a);
-        if !same {
+/// One object on both sides.
+struct Pair<'a> {
+    before: &'a Entry,
+    after: &'a Entry,
+    inventories: [&'a Inventory; 2],
+    sides: [Side<'a>; 2],
+}
+
+impl Pair<'_> {
+    fn changes(&self, uncertain: &mut BTreeSet<String>) -> Vec<FieldChange> {
+        let [a, b] = [self.before, self.after].map(|entry| &entry.settings.stated);
+        let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+        let mut changes: Vec<FieldChange> = Vec::new();
+        // An entry that only one side has, such as a member, is one change.
+        let mut entry: Option<&str> = None;
+        for name in names {
+            if entry.is_some_and(|entry| {
+                name.strip_prefix(entry)
+                    .is_some_and(|rest| rest.starts_with(' '))
+            }) {
+                continue;
+            }
+            let (before, after) = match (a.get(name), b.get(name)) {
+                (Some(before), Some(after)) => (before.clone(), after.clone()),
+                (Some(before), None) => match self.other(name, before, 0) {
+                    Other::Value(after) => (before.clone(), after),
+                    Other::Unknown => {
+                        uncertain.insert(format!("{} {name}", self.before.kind));
+                        continue;
+                    }
+                },
+                (None, Some(after)) => match self.other(name, after, 1) {
+                    Other::Value(before) => (before, after.clone()),
+                    Other::Unknown => {
+                        uncertain.insert(format!("{} {name}", self.after.kind));
+                        continue;
+                    }
+                },
+                (None, None) => continue,
+            };
+            if is_secret(&before) || is_secret(&after) || self.is_same(name, &before, &after) {
+                continue;
+            }
+            if before == PRESENT && after.is_empty() || after == PRESENT && before.is_empty() {
+                entry = Some(name);
+            }
+            let first = name.split(' ').next().unwrap_or(name);
+            let shown = |value: String| {
+                if (self.before.check || self.after.check) && FREE_TEXT.contains(&first) {
+                    "(not shown, because it can hold a secret)".to_owned()
+                } else {
+                    value
+                }
+            };
             changes.push(FieldChange {
-                field,
-                before: b,
-                after: a,
+                field: name.clone(),
+                before: shown(before),
+                after: shown(after),
             });
         }
+        changes
     }
-    changes
-}
 
-fn is_one_of(defaults: &[(&str, &[&str])], field: &str, value: &str) -> bool {
-    let mut defaults = defaults.iter().filter(|(name, _)| *name == field);
-    defaults.any(|(_, values)| values.contains(&value))
-}
-
-/// Extract a field as a comparable string.
-fn field_value(object: &Value, field: &str) -> String {
-    let Some(value) = object.get(field) else {
-        return String::new();
-    };
-    if field == "source" {
-        return normalise_irule_source(value.as_str().unwrap_or(""));
-    }
-    if let Value::String(value) = value {
-        let value = unquoted(value);
-        return if value == "none" { "" } else { value }.to_owned();
-    }
-    let items = value["L"]["items"].as_array().or(value["t"].as_array());
-    let Some(items) = items.or(value.as_array()) else {
-        return match value {
-            Value::Null => String::new(),
-            _ => value["s"]
-                .as_str()
-                .or(value["e"].as_str())
-                .map_or_else(|| value.to_string(), |word| unquoted(word).to_owned()),
+    /// The value that a setting has on the side that does not state it. `at` is
+    /// the side that states it.
+    fn other(&self, name: &str, value: &str, at: usize) -> Other {
+        let entries = [self.before, self.after];
+        let (stating, silent) = (entries[at], entries[1 - at]);
+        let unset = || Other::Value(String::new());
+        if value.is_empty() {
+            return unset();
+        }
+        let device = |side: usize| self.sides[side].unread;
+        let left_out = |setting: &str| {
+            let all = device(1 - at).unwrap_or_default().iter();
+            all.into_iter()
+                .any(|one| *one == format!("{} {setting}", stating.kind))
         };
-    };
-    let mut items: Vec<String> = items.iter().filter_map(item).collect();
-    // iRules run in their order.
-    if field != "rules" {
-        items.sort();
+        let first = name.split(' ').next().unwrap_or(name);
+        if left_out(first) {
+            return Other::Unknown;
+        }
+        if value == PRESENT {
+            let word = name.rsplit(' ').next().unwrap_or(name);
+            let is_switch = matches!(word, "enabled" | "disabled");
+            return if is_switch && device(at).is_some() {
+                Other::Unknown
+            } else {
+                unset()
+            };
+        }
+        if let Some(parent) = stating.settings.stated.get("defaults-from") {
+            if let Some(inherited) = self.inherited(&stating.kind, parent, name) {
+                return Other::Value(inherited);
+            }
+        } else if self.defaults(name).is_some() {
+            return unset();
+        } else if let Some(default) = silent.settings.defaults.get(name) {
+            return Other::Value(default.clone());
+        }
+        // A file leaves out only what is the default, and a device states all.
+        if device(at).is_some() && device(1 - at).is_none() {
+            return Other::Unknown;
+        }
+        unset()
     }
-    items.join(", ")
+
+    /// The value of a setting in the nearest parent that states it.
+    fn inherited(&self, kind: &str, parent: &str, name: &str) -> Option<String> {
+        let mut parent = parent.to_owned();
+        // A profile cannot inherit from itself, but a text can say so.
+        for _ in 0..16 {
+            let key = (short_kind(kind).to_owned(), parent);
+            let found: Vec<_> = self
+                .inventories
+                .iter()
+                .filter_map(|all| all.get(&key))
+                .collect();
+            let stated = |setting: &str| {
+                let mut all = found.iter().map(|entry| &entry.settings.stated);
+                all.find_map(|all| all.get(setting).cloned())
+            };
+            if let Some(value) = stated(name) {
+                return Some(value);
+            }
+            parent = stated("defaults-from").filter(|parent| !parent.is_empty())?;
+        }
+        None
+    }
+
+    fn is_same(&self, name: &str, before: &str, after: &str) -> bool {
+        if before == after {
+            return true;
+        }
+        if name == "code" {
+            return normalise_irule_source(before) == normalise_irule_source(after);
+        }
+        let is_device = self.sides.iter().any(|side| side.unread.is_some());
+        let default = |value: &str| {
+            value.is_empty()
+                || value == EMPTY && is_device
+                || self.defaults(name).is_some_and(|all| all.contains(&value))
+        };
+        let is_status = matches!(name.rsplit(' ').next(), Some("session" | "state"));
+        (is_status || before.is_empty() || after.is_empty()) && default(before) && default(after)
+    }
+
+    /// The defaults of a setting that the tables have.
+    fn defaults(&self, name: &str) -> Option<&'static [&'static str]> {
+        let (block, word) = name.rsplit_once(' ').unwrap_or(("", name));
+        let member = block.strip_prefix("members ");
+        let is_member = member.is_some_and(|member| !member.contains(' '));
+        let is_node = short_kind(&self.before.kind) == "node" && block.is_empty();
+        let (table, name): (&[_], _) = if is_member {
+            (MEMBER_DEFAULTS, word)
+        } else {
+            (DEFAULTS, name)
+        };
+        let status = if is_member || is_node { STATUS } else { &[] };
+        let mut all = table.iter().chain(status);
+        all.find(|(setting, _)| *setting == name)
+            .map(|(_, values)| *values)
+    }
 }
 
-/// One item of a list, or none if it is only a status of the device.
-fn item(item: &Value) -> Option<String> {
-    let value = item.get("v").unwrap_or(item);
-    if let Some(word) = value.as_str() {
-        return Some(unquoted(word).to_owned());
-    }
-    let fields = &value["d"];
-    match value["__t"].as_str() {
-        Some("BigipPoolMember") => {
-            let name = item["k"].as_str()?;
-            let settings = fields["field_offsets"]["m"].as_object()?;
-            // The device made the member from the answer of a DNS server.
-            if settings.get("ephemeral").and_then(Value::as_str) == Some("true") {
-                return None;
-            }
-            let mut stated = Vec::new();
-            for (setting, value) in settings {
-                let value = value.as_str().map_or_default(unquoted);
-                if !matches!(value, "" | "none") && !is_one_of(MEMBER_DEFAULTS, setting, value) {
-                    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
-                    stated.push(format!("{setting} {value}"));
-                }
-            }
-            stated.sort();
-            Some(format!("{name} {{ {} }}", stated.join(" ")))
-        }
-        Some("ProfileAttachment") => {
-            let path = fields["path"].as_str()?;
-            Some(match fields["context"].as_str() {
-                None | Some("" | "all") => path.to_owned(),
-                Some(context) => format!("{path} {{ context {context} }}"),
-            })
-        }
-        Some("PersistenceAttachment") => {
-            let path = fields["path"].as_str()?;
-            let default = fields["default"].as_bool() == Some(true);
-            let default = if default { " { default yes }" } else { "" };
-            Some(format!("{path}{default}"))
-        }
-        _ => Some(value.to_string()),
-    }
+enum Other {
+    Value(String),
+    Unknown,
 }
 
-/// `*:*` and `"*:*"` are the same word.
-fn unquoted(word: &str) -> &str {
-    word.strip_prefix('"')
-        .and_then(|word| word.strip_suffix('"'))
-        .filter(|word| !word.contains(['"', '\\']))
-        .unwrap_or(word)
+fn is_secret(value: &str) -> bool {
+    value.contains(HIDDEN) || matches!(value, "<clear>" | "<encrypted>")
 }
 
 /// Strip comments and collapse whitespace.
@@ -586,23 +633,48 @@ mod tests {
     #[test]
     fn a_value_that_is_not_the_default_is_a_difference() {
         for (from, to, path, field) in [
-            ("dynamic-ratio 1", "dynamic-ratio 2", "/Shop/p", "members"),
-            ("delay-timeout 0", "delay-timeout 9", "/Shop/p", "members"),
-            ("logging disabled", "logging enabled", "/Shop/p", "members"),
-            ("state up", "state user-down", "/Shop/p", "members"),
+            (
+                "dynamic-ratio 1",
+                "dynamic-ratio 2",
+                "/Shop/p",
+                "members /Shop/192.0.2.1:80 dynamic-ratio",
+            ),
+            (
+                "delay-timeout 0",
+                "delay-timeout 9",
+                "/Shop/p",
+                "members /Shop/192.0.2.1:80 delay-timeout",
+            ),
+            (
+                "logging disabled",
+                "logging enabled",
+                "/Shop/p",
+                "members /Shop/192.0.2.1:80 logging",
+            ),
+            (
+                "state up",
+                "state user-down",
+                "/Shop/p",
+                "members /Shop/192.0.2.1:80 state",
+            ),
             (
                 "session monitor-enabled",
                 "session user-disabled",
                 "/Shop/p",
-                "members",
+                "members /Shop/192.0.2.1:80 session",
             ),
             (
                 "load-balancing-mode round-robin",
                 "load-balancing-mode least-sessions",
                 "/Shop/p",
-                "load_balancing_mode",
+                "load-balancing-mode",
             ),
-            ("context all", "context clientside", "/Shop/v", "profiles"),
+            (
+                "context all",
+                "context clientside",
+                "/Shop/v",
+                "profiles /Common/http context",
+            ),
             ("snatpool none", "snatpool /Shop/s", "/Shop/v", "snatpool"),
             (
                 "destination \"*:*\"",
@@ -618,13 +690,103 @@ mod tests {
                     .iter()
                     .flat_map(|one| {
                         let fields = one.fields.iter();
-                        fields.map(|change| (one.full_path.as_str(), change.field))
+                        fields.map(|change| (one.full_path.as_str(), change.field.as_str()))
                     })
                     .collect();
                 assert_eq!(changes, [(path, field)], "{to}");
                 assert_eq!(diff.added.len() + diff.removed.len(), 0, "{to}");
             }
         }
+    }
+
+    #[test]
+    fn every_setting_is_compared() {
+        let text = |address: &str, timeout: &str| {
+            format!(
+                "ltm profile tcp /Common/tcp {{\n    idle-timeout 300\n    nagle auto\n}}\n\
+                 net self /Shop/s {{\n    address {address}/24\n    vlan /Common/v\n}}\n\
+                 ltm profile tcp /Shop/t {{\n    defaults-from /Common/tcp\n{timeout}}}\n"
+            )
+        };
+        let file = |text| Side { text, unread: None };
+        let device = |text| Side {
+            text,
+            unread: Some(&[]),
+        };
+        let old = text("192.0.2.1", "    idle-timeout 600\n");
+        let new = text("192.0.2.7", "    idle-timeout 900\n");
+        for diff in [
+            compare(file(&old), file(&new)),
+            compare(file(&old), device(&new)),
+        ] {
+            let shown = serde_json::to_value(&diff.modified).unwrap();
+            assert_eq!(shown[0]["fields"][0]["field"], "address");
+            assert_eq!(shown[1]["fields"][0]["field"], "idle-timeout");
+            assert_eq!(shown[1]["fields"][0]["after"], "900");
+            assert_eq!(diff.summary.modified, 2, "{diff:#?}");
+        }
+
+        // The device states what the profile has from its parent.
+        let saved = text("192.0.2.1", "");
+        let same = text("192.0.2.1", "    idle-timeout 300\n    nagle auto\n");
+        assert!(compare(file(&saved), device(&same)).is_empty());
+        let changed = text("192.0.2.1", "    idle-timeout 300\n    nagle disabled\n");
+        let diff = compare(file(&saved), device(&changed));
+        assert_eq!(diff.modified[0].fields[0].field, "nagle");
+        assert_eq!(diff.modified[0].fields[0].before, "auto");
+    }
+
+    #[test]
+    fn an_unknown_default_has_a_name() {
+        let stanza =
+            |more: &str| format!("ltm monitor mqtt /Shop/q {{\n    interval 5\n{more}}}\n");
+        let (saved, stated) = (stanza(""), stanza("    new-setting 7\n"));
+        let file = |text| Side { text, unread: None };
+        let device = Side {
+            text: &stated,
+            unread: Some(&[]),
+        };
+        let diff = compare(file(&saved), device);
+        assert!(diff.is_empty(), "{diff:#?}");
+        let names: Vec<_> = diff.uncertain.iter().collect();
+        assert_eq!(names, ["ltm monitor mqtt new-setting"]);
+        // A file states only what is not the default.
+        assert_eq!(compare(file(&saved), file(&stated)).summary.modified, 1);
+
+        // The text of the device does not hold the field.
+        let left_out = ["ltm monitor mqtt new-setting".to_owned()];
+        let device = Side {
+            text: &saved,
+            unread: Some(&left_out),
+        };
+        let diff = compare(file(&stated), device);
+        assert!(diff.is_empty());
+        assert_eq!(diff.uncertain.len(), 1);
+    }
+
+    #[test]
+    fn a_text_that_can_hold_a_secret_is_not_shown() {
+        let monitor = |token: &str| {
+            format!("ltm monitor http /Shop/m {{\n    send \"GET / Authorization: {token}\"\n}}\n")
+        };
+        let (old, new) = (monitor("abc123"), monitor("xyz789"));
+        let file = |text| Side { text, unread: None };
+        let diff = compare(file(&old), file(&new));
+        assert_eq!(diff.modified[0].fields[0].field, "send");
+        let shown = format!("{diff:?}");
+        assert!(!shown.contains("abc123") && !shown.contains("xyz789"));
+    }
+
+    #[test]
+    fn a_member_that_one_side_has_is_one_change() {
+        let more = "        /Shop/192.0.2.3:80 {\n            address 192.0.2.3\n            \
+                    ratio 4\n        }\n    }\n    monitor /Shop/m";
+        let device = DEVICE.replacen("    }\n    monitor /Shop/m", more, 1);
+        let [added, _] = both_ways(&device);
+        let fields = &added.modified[0].fields;
+        assert_eq!(fields.len(), 1, "{fields:#?}");
+        assert_eq!(fields[0].field, "members /Shop/192.0.2.3:80");
+        assert_eq!(fields[0].after, "present");
     }
 
     #[test]
@@ -639,7 +801,7 @@ mod tests {
                 .map(|one| (one.kind.as_str(), one.full_path.as_str()))
                 .collect();
             let expected = [
-                ("ltm monitor http2", "/Common/mine"),
+                ("monitor", "/Common/mine"),
                 ("profile", "/Common/mine"),
                 ("sys provision", "apm"),
             ];

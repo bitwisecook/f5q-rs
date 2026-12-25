@@ -163,7 +163,6 @@ fn quotation_marks_are_no_difference() {
     }
     let run = estate.run(&["diff", "plain", "quoted"]);
     assert_eq!(run.code, 0, "{}", run.stdout);
-    assert!(run.stderr.contains("not every setting"), "{}", run.stderr);
 }
 
 /// A device lists each address list and port list for `net` and for `security
@@ -225,8 +224,15 @@ fn a_name_chooses_one_device_of_an_estate() {
     std::fs::write(estate.directory.join("saved.conf"), more).unwrap();
     let run = estate.run(&["diff", "saved.conf", "estate:shops.tcl#lb-a"]);
     assert!(!run.stdout.contains("/Shop/crl"), "{}", run.stdout);
-    let note = "not compared, because a device or a file does not give them: sys file ssl-crl";
-    assert!(run.stderr.contains(note), "{}", run.stderr);
+    let warning = run
+        .stderr
+        .lines()
+        .find(|line| line.contains("not compared, because a device or a file does not give them"));
+    assert!(
+        warning.is_some_and(|line| line.contains("sys file ssl-crl")),
+        "{}",
+        run.stderr
+    );
     let run = estate.run(&["diff", "bigip.conf", "estate:shops.tcl"]);
     assert_eq!(run.code, 2, "{}", run.stdout);
     assert!(run.stderr.contains("Add #NAME"), "{}", run.stderr);
