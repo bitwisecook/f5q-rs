@@ -1497,6 +1497,7 @@ dependencies = [
  "bigip-conf-tree",
  "bigip-control",
  "bigip-object",
+ "f5q-fixture",
  "f5q-query",
  "rpassword",
  "serde",
