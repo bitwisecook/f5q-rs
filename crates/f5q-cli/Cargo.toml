@@ -18,11 +18,11 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [dependencies]
-tcl-dialect = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
+tcl-dialect = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map", optional = true }
 clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
 clap_complete = { version = "4", optional = true }
 anyhow = { version = "1", optional = true }
-tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
+tcl-cli-support = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map" }
 bigip-conf = { workspace = true, features = ["archive-input"] }
 bigip-archive = { workspace = true }
 bigip-object = { workspace = true, optional = true }
@@ -32,12 +32,12 @@ bigip-control = { workspace = true, features = ["ssh"], optional = true }
 bigip-control-protocol = { workspace = true, optional = true }
 f5q-query = { path = "../f5q-query", optional = true }
 f5q-source = { path = "../f5q-source", optional = true }
-tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
-tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1" }
-tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-lsp-core = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
-tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1", optional = true }
+tcl-irules = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map" }
+tcl-irule-test = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map" }
+tcl-core-types = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map", optional = true }
+tcl-lexer = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map", optional = true }
+tcl-lsp-core = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map", optional = true }
+tcl-registry = { git = "https://github.com/bitwisecook/tcl-lsp", tag = "bigip-integration-v1-traffic-map", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
