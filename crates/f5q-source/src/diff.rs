@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bigip_conf::canonical::Canon;
 use bigip_conf::hide::{HIDDEN, SecretValue, secrets_in_block};
-use bigip_conf::parser::{BigipConfig, parse_bigip_conf};
+use bigip_conf_tree::canonical::Canon;
+use bigip_conf_tree::parser::{BigipConfig, parse_bigip_conf};
 use f5q_query::supplied::is_supplied;
 use f5q_query::view::{TextSource, listed_partition, read_view};
 use serde::Serialize;
