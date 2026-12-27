@@ -49,6 +49,9 @@ jobs:
       - run: mbx check --locked -p f5q-query --no-default-features --features x509 --target wasm32-unknown-unknown
         env:
           CC_wasm32_unknown_unknown: clang
+      - run: mbx check --locked -p f5q-browser --target wasm32-unknown-unknown
+        env:
+          CC_wasm32_unknown_unknown: clang
 
   installer:
     runs-on: ubuntu-latest

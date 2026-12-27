@@ -1,0 +1,27 @@
+# Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "f5q-browser"
+description = "Read-only F5Q queries over saved configuration in WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+f5q-query = { path = "../f5q-query", default-features = false }
+serde_json = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+# wasm-bindgen generates glue that needs a local unsafe-code allowance.
+# Deny handwritten unsafe code without inheriting the workspace's forbid level.
+[lints.rust]
+unsafe_code = "deny"
