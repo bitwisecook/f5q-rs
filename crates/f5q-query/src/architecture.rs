@@ -326,10 +326,6 @@ fn match_device(manifest: &Manifest, name: &str, devices: &[J]) -> Option<usize>
     })
 }
 
-fn configured<T>(field: &Option<Field<T>>) -> Option<&T> {
-    field.as_ref().and_then(Field::value)
-}
-
 fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
     let mut manifest = Manifest {
         canonical: true,
@@ -349,7 +345,7 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
         for item in &estate.items {
             match item {
                 Item::Network(network) => {
-                    if let Some(zone) = configured(&network.zone) {
+                    if let Some(zone) = network.zone.as_ref().and_then(Field::value) {
                         zones
                             .entry(zone.clone())
                             .or_default()
@@ -362,8 +358,12 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
                 Item::Interface(interface) => manifest.interfaces.push(InterfaceSpec {
                     device: interface.device.clone(),
                     name: interface.name.clone(),
-                    zone: configured(&interface.zone).cloned(),
-                    address: configured(&interface.address).map(ToString::to_string),
+                    zone: interface.zone.as_ref().and_then(Field::value).cloned(),
+                    address: interface
+                        .address
+                        .as_ref()
+                        .and_then(Field::value)
+                        .map(ToString::to_string),
                 }),
                 Item::DnsZone(zone) => manifest.dns_zones.push(DnsZoneSpec {
                     name: zone.name.clone(),
@@ -383,7 +383,10 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
             .extend(snapshot.configured_devices().iter().map(|device| {
                 DeviceSpec {
                     matcher: device.name.clone(),
-                    role: configured(&device.labels)
+                    role: device
+                        .labels
+                        .as_ref()
+                        .and_then(Field::value)
                         .and_then(|labels| labels.get("role"))
                         .cloned()
                         .or_else(|| {
@@ -392,8 +395,13 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
                                 .find(|(_, members)| members.contains(&device.name.as_str()))
                                 .map(|(role, _)| (*role).to_owned())
                         }),
-                    tier: configured(&device.tier).copied().map(i64::from),
-                    label: configured(&device.title).cloned(),
+                    tier: device
+                        .tier
+                        .as_ref()
+                        .and_then(Field::value)
+                        .copied()
+                        .map(i64::from),
+                    label: device.title.as_ref().and_then(Field::value).cloned(),
                 }
             }));
         manifest.links.extend(
@@ -402,7 +410,7 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
                 .map(|(link, from, to)| LinkSpec {
                     from: from.to_owned(),
                     to: to.to_owned(),
-                    label: configured(&link.title).cloned(),
+                    label: link.title.as_ref().and_then(Field::value).cloned(),
                 }),
         );
         manifest
@@ -410,11 +418,11 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
             .extend(snapshot.providers().iter().map(|provider| {
                 serde_json::json!({
                     "name": provider.name,
-                    "kind": configured(&provider.kind).map(|kind| kind.as_str()),
-                    "site": configured(&provider.site),
-                    "endpoint": configured(&provider.endpoint),
-                    "on": configured(&provider.on),
-                    "usedBy": configured(&provider.used_by),
+                    "kind": provider.kind.as_ref().and_then(Field::value).map(|kind| kind.as_str()),
+                    "site": provider.site.as_ref().and_then(Field::value),
+                    "endpoint": provider.endpoint.as_ref().and_then(Field::value),
+                    "on": provider.on.as_ref().and_then(Field::value),
+                    "usedBy": provider.used_by.as_ref().and_then(Field::value),
                 })
             }));
     }

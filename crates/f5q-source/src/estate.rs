@@ -74,8 +74,7 @@ pub fn open_with_definition(path: &str, options: &Options) -> Result<OpenedEstat
                 Ok(Pending::File(source)) => source,
                 Ok(Pending::Live(administrator)) => {
                     Live::from_adaptor(&member.name, estate.adaptor(), administrator)
-                        .map(|live| Source::Device(Box::new(live)))
-                        .unwrap_or_else(Source::Fault)
+                        .map_or_else(Source::Fault, |live| Source::Device(Box::new(live)))
                 }
                 Err(error) => Source::Fault(error),
             };
