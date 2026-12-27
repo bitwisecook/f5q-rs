@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::str::FromStr;
 
+use bigip_estate::{Estate, Field, Functions, Item};
 use serde_json::{Map, Value as J};
 
 /// Borrow a string field from a JSON object (empty when absent / non-string).
@@ -88,7 +89,10 @@ struct CidrName {
 }
 
 /// A parsed manifest: the estate topology + enrichment declarations.
+#[derive(Default)]
 struct Manifest {
+    canonical: bool,
+    providers: Vec<J>,
     devices: Vec<DeviceSpec>,
     links: Vec<LinkSpec>,
     zones: Vec<ZoneSpec>,
@@ -311,6 +315,112 @@ fn resolve_device(matcher: &str, devices: &[J]) -> Option<usize> {
     })
 }
 
+fn match_device(manifest: &Manifest, name: &str, devices: &[J]) -> Option<usize> {
+    if !manifest.canonical {
+        return resolve_device(name, devices);
+    }
+    let uri = format!("bigip://{name}");
+    devices.iter().position(|device| {
+        device.get("name").and_then(J::as_str) == Some(name)
+            || device.get("uri").and_then(J::as_str) == Some(uri.as_str())
+    })
+}
+
+fn configured<T>(field: &Option<Field<T>>) -> Option<&T> {
+    field.as_ref().and_then(Field::value)
+}
+
+fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
+    let mut manifest = Manifest {
+        canonical: true,
+        ..Manifest::default()
+    };
+    for estate in estates {
+        let snapshot = estate.snapshot([]).map_err(|error| error.to_string())?;
+        let roles = estate
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Role(role) => Some((role.name.as_str(), snapshot.devices(&role.name))),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut zones = BTreeMap::<String, Vec<String>>::new();
+        for item in &estate.items {
+            match item {
+                Item::Network(network) => {
+                    if let Some(zone) = configured(&network.zone) {
+                        zones
+                            .entry(zone.clone())
+                            .or_default()
+                            .push(network.prefix.to_string());
+                    }
+                }
+                Item::Zone(zone) => {
+                    zones.entry(zone.name.clone()).or_default();
+                }
+                Item::Interface(interface) => manifest.interfaces.push(InterfaceSpec {
+                    device: interface.device.clone(),
+                    name: interface.name.clone(),
+                    zone: configured(&interface.zone).cloned(),
+                    address: configured(&interface.address).map(ToString::to_string),
+                }),
+                Item::DnsZone(zone) => manifest.dns_zones.push(DnsZoneSpec {
+                    name: zone.name.clone(),
+                    file: None,
+                    zone: None,
+                }),
+                _ => {}
+            }
+        }
+        manifest.zones.extend(
+            zones
+                .into_iter()
+                .map(|(name, cidrs)| ZoneSpec { name, cidrs }),
+        );
+        manifest
+            .devices
+            .extend(snapshot.configured_devices().iter().map(|device| {
+                DeviceSpec {
+                    matcher: device.name.clone(),
+                    role: configured(&device.labels)
+                        .and_then(|labels| labels.get("role"))
+                        .cloned()
+                        .or_else(|| {
+                            roles
+                                .iter()
+                                .find(|(_, members)| members.contains(&device.name.as_str()))
+                                .map(|(role, _)| (*role).to_owned())
+                        }),
+                    tier: configured(&device.tier).copied().map(i64::from),
+                    label: configured(&device.title).cloned(),
+                }
+            }));
+        manifest.links.extend(
+            snapshot
+                .configured_links()
+                .map(|(link, from, to)| LinkSpec {
+                    from: from.to_owned(),
+                    to: to.to_owned(),
+                    label: configured(&link.title).cloned(),
+                }),
+        );
+        manifest
+            .providers
+            .extend(snapshot.providers().iter().map(|provider| {
+                serde_json::json!({
+                    "name": provider.name,
+                    "kind": configured(&provider.kind).map(|kind| kind.as_str()),
+                    "site": configured(&provider.site),
+                    "endpoint": configured(&provider.endpoint),
+                    "on": configured(&provider.on),
+                    "usedBy": configured(&provider.used_by),
+                })
+            }));
+    }
+    Ok(manifest)
+}
+
 /// Parse the architecture manifest — a small Tcl script — with the project's
 /// own Tcl tokeniser. Recognised commands are `device <match> [-role R] [-tier
 /// N] [-label L]` and `link <from> <to> [-label L]`; unknown commands and flags
@@ -450,6 +560,7 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
         cidr_names,
         service_map_file,
         nat_map_file,
+        ..Manifest::default()
     })
 }
 
@@ -559,8 +670,8 @@ fn detect_links(devices: &[J]) -> Vec<Link> {
 fn merge_manifest_links(auto: &mut Vec<Link>, manifest: &Manifest, devices: &[J]) {
     for spec in &manifest.links {
         let (Some(from), Some(to)) = (
-            resolve_device(&spec.from, devices),
-            resolve_device(&spec.to, devices),
+            match_device(manifest, &spec.from, devices),
+            match_device(manifest, &spec.to, devices),
         ) else {
             continue;
         };
@@ -618,15 +729,40 @@ fn assign_tiers(n: usize, links: &[Link], overrides: &BTreeMap<usize, i64>) -> V
 /// well-formed) overrides roles/tiers and augments links.
 #[must_use]
 pub fn build_architecture(devices: &[J], manifest_text: Option<&str>) -> J {
-    let n = devices.len();
+    let parsed = manifest_text
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| {
+            let is_estate = text
+                .lines()
+                .map(str::trim)
+                .any(|line| line.split_whitespace().next() == Some("estate"));
+            if is_estate {
+                let estate = Estate::from_text(text, &Functions::new())
+                    .map_err(|error| error.to_string())?;
+                estate_manifest(&[estate])
+            } else {
+                parse_manifest(text)
+            }
+        });
+    build_architecture_model(devices, parsed)
+}
 
-    // Parse the manifest up front; a parse error is reported but non-fatal.
-    let (manifest, manifest_error) = match manifest_text {
-        Some(t) if !t.trim().is_empty() => match parse_manifest(t) {
-            Ok(m) => (Some(m), None),
-            Err(e) => (None, Some(e)),
-        },
-        _ => (None, None),
+/// Build the report architecture from definitions that have already been read
+/// through the SDK. No file parsing or device connection occurs here.
+#[must_use]
+pub fn build_architecture_from_estates(devices: &[J], estates: &[Estate]) -> J {
+    build_architecture_model(
+        devices,
+        (!estates.is_empty()).then(|| estate_manifest(estates)),
+    )
+}
+
+fn build_architecture_model(devices: &[J], input: Option<Result<Manifest, String>>) -> J {
+    let n = devices.len();
+    let (manifest, manifest_error) = match input {
+        Some(Ok(manifest)) => (Some(manifest), None),
+        Some(Err(error)) => (None, Some(error)),
+        None => (None, None),
     };
 
     // Resolve manifest device specs to per-index role/tier/label overrides.
@@ -635,7 +771,7 @@ pub fn build_architecture(devices: &[J], manifest_text: Option<&str>) -> J {
     let mut label_over: BTreeMap<usize, String> = BTreeMap::new();
     if let Some(m) = &manifest {
         for spec in &m.devices {
-            let Some(i) = resolve_device(&spec.matcher, devices) else {
+            let Some(i) = match_device(m, &spec.matcher, devices) else {
                 continue;
             };
             if let Some(r) = &spec.role {
@@ -699,6 +835,10 @@ pub fn build_architecture(devices: &[J], manifest_text: Option<&str>) -> J {
     arch.insert("interfaces".into(), J::Array(iface_json));
     arch.insert("dnsZones".into(), J::Array(dns_json));
     arch.insert("maps".into(), J::Object(maps_json));
+
+    if let Some(manifest) = manifest.filter(|manifest| manifest.canonical) {
+        arch.insert("providers".into(), J::Array(manifest.providers));
+    }
 
     if let Some(e) = manifest_error {
         arch.insert("manifestError".into(), J::String(e));
@@ -897,6 +1037,28 @@ fn build_graph(dev_json: &[J], links: &[Link], tiers: &[i64]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdk_estate_defines_links_and_providers() {
+        let inputs = [
+            serde_json::json!({"name": "edge", "uri": "bigip://edge"}),
+            serde_json::json!({"name": "core", "uri": "bigip://core"}),
+        ];
+        let estate = r"
+estate shops
+device edge -tier 2 -title {Shop edge}
+device core
+group core-pair -members {core}
+link edge core-pair -title {Backend traffic}
+provider addresses -kind ipam -used-by {core-pair} -endpoint ipam.example.test
+";
+        let result = build_architecture(&inputs, Some(estate));
+        assert_eq!(result["devices"][0]["label"], "Shop edge");
+        assert_eq!(result["devices"][0]["tier"], 2);
+        assert_eq!(result["links"][0]["label"], "Backend traffic");
+        assert_eq!(result["providers"][0]["kind"], "ipam");
+        assert_eq!(result["providers"][0]["usedBy"][0], "core-pair");
+    }
 
     #[test]
     fn bare_ip_normalises() {

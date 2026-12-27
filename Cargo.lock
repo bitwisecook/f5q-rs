@@ -264,6 +264,7 @@ dependencies = [
 name = "bigip-application"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "bigip-call",
  "bigip-object",
  "bigip-planner",
@@ -280,6 +281,12 @@ dependencies = [
  "flate2",
  "glomar",
  "glomar-pgp",
+ "p256",
+ "p384",
+ "p521",
+ "pkcs1",
+ "pkcs8",
+ "sec1",
  "sha2",
  "tar",
  "thiserror 2.0.21",
@@ -1476,6 +1483,7 @@ dependencies = [
  "bigip-call",
  "bigip-conf",
  "bigip-conf-tree",
+ "bigip-estate",
  "bigip-object",
  "csv",
  "dns-lookup",

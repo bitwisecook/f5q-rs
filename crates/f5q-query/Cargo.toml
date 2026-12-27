@@ -13,6 +13,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+bigip-estate.workspace = true
 bigip-conf = { workspace = true }
 # The object views of the adaptor, and the reader that makes one from text.
 bigip-conf-tree = { workspace = true }
