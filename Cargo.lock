@@ -1411,6 +1411,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "f5q-browser"
+version = "2.2.8"
+dependencies = [
+ "f5q-query",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "f5q-cli"
 version = "2.2.8"
 dependencies = [
