@@ -75,7 +75,7 @@ fn rest_account(role: &str) -> https::Endpoint {
 
 fn access(carriers: &[Carrier], credentials: &Credentials) -> bool {
     let (_device, administrator) =
-        open_device("fixture-member", carriers, credentials, true).unwrap();
+        prepare_drivers("fixture-member", carriers, credentials, true).unwrap();
     *LazyCell::force(&administrator)
 }
 

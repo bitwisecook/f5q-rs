@@ -22,7 +22,7 @@ use bigip_object::Object;
 use f5q_query::projection::{self, unstructured};
 use f5q_query::supplied::is_supplied;
 
-use crate::auth::{ResolveOptions, resolve_credentials};
+use crate::auth::{Credentials, ResolveOptions, resolve_credentials};
 use crate::stanza::{Stanzas, stanzas_of};
 use crate::{Options, rest, ssh};
 
@@ -417,18 +417,27 @@ pub(crate) fn prepare_device(
         ssh_port: address.ssh_port,
         interactive: !options.no_prompt,
     })?;
+    prepare_drivers(name, &address.carriers, &credentials, options.insecure)
+}
+
+fn prepare_drivers(
+    name: &str,
+    carriers: &[Carrier],
+    credentials: &Credentials,
+    insecure: bool,
+) -> Result<(ListDriver, Administrator), String> {
     let account = AccountRef {
         name: credentials.user.as_str().into(),
         authority: name.into(),
     };
     let mut drivers: Vec<Driver> = Vec::new();
     let mut readers: Vec<Box<dyn Fn() -> Result<Access, Problem> + Send>> = Vec::new();
-    for carrier in &address.carriers {
+    for carrier in carriers {
         let account = account.clone();
         match carrier {
             Carrier::Rest => {
                 let connection =
-                    Connection::exchange(rest::exchange(&credentials, options.insecure, TIMEOUT)?);
+                    Connection::exchange(rest::exchange(credentials, insecure, TIMEOUT)?);
                 let driver = RestDriver::new(connection.clone());
                 drivers.push(RestDriver::new(connection).into());
                 readers.push(Box::new(move || {
@@ -436,7 +445,7 @@ pub(crate) fn prepare_device(
                 }));
             }
             Carrier::Tmsh => {
-                let connection = Connection::tmsh(ssh::reads(&credentials)?);
+                let connection = Connection::tmsh(ssh::reads(credentials)?);
                 let driver = TmshDriver::new(connection.clone());
                 drivers.push(TmshDriver::new(connection).into());
                 readers.push(Box::new(move || {
