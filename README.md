@@ -14,6 +14,24 @@ f5q --raw '.ltm.pool[]."full-path"' bigip.conf
 f5 query --raw '.ltm.pool[]."full-path"' bigip.conf
 ```
 
+## Use F5Q in a browser
+
+Download the browser binding and `SHA256SUMS` from the same
+[F5Q release](https://github.com/bitwisecook/f5q-rs/releases). Verify the archive
+with `sha256sum -c SHA256SUMS` and extract it. Serve its JavaScript and
+WebAssembly files from the same directory.
+
+```javascript
+import init, { run_query } from "./f5q_browser.js";
+
+await init();
+const sources = JSON.stringify([["saved.conf", configText]]);
+const pools = run_query('.ltm.pool[] | ."full-path"', sources, "raw", false);
+```
+
+The binding reads the supplied configuration in memory. It returns an error
+if the query produces configuration edits.
+
 ## Build from source
 
 Use Git with SHA-256 repository support and the Rust toolchain selected by

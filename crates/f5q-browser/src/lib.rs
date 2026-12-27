@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn reads_from_saved_configuration() {
-        let rendered = query_saved(".ltm.pool[] | .name", SOURCES, "raw", false).unwrap();
+        let rendered = query_saved(r#".ltm.pool[] | ."full-path""#, SOURCES, "raw", false).unwrap();
         assert_eq!(rendered.trim(), "/Common/p1");
     }
 
