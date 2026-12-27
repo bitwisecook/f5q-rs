@@ -483,7 +483,24 @@ impl<'v> Facts<'v> {
             FieldState::Known {
                 value: Value::List(items),
                 ..
-            } if items.is_empty() => Fact::nothing(FieldStatus::Unset),
+            } if items.is_empty() => {
+                // The SDK represents an explicit deny-all policy as an empty
+                // list. Keep the written `none` in saved configuration queries.
+                if carrier == Carrier::Text
+                    && object.kind().as_str() == "net self"
+                    && &*field.tmsh == "allow-service"
+                {
+                    let body = stanza.find('{').map_or("", |open| &stanza[open + 1..]);
+                    if parse_property_occurrences(body)
+                        .iter()
+                        .rfind(|setting| setting.key == "allow-service")
+                        .is_some_and(|setting| setting.value.trim() == "none")
+                    {
+                        return Fact::stated(Content::Word("none".to_owned()));
+                    }
+                }
+                Fact::nothing(FieldStatus::Unset)
+            }
             FieldState::Known { value, .. } => Fact::stated(match value {
                 Value::Flag(on) => Content::Flag(*on == same),
                 Value::List(items) => {
