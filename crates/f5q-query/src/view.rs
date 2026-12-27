@@ -281,6 +281,17 @@ fn targets(object: Object<'_>) -> Vec<Object<'_>> {
     links
         .iter()
         .filter(|&&(field, via, target)| {
+            // The current SDK exposes profile attachments both as a reference
+            // field and as child objects. Text links in either shape are
+            // profile references, even when a monitor has the same path.
+            let profile_attachment = matches!(
+                (object.kind().as_str(), field),
+                ("ltm virtual", "profiles" | "profilesReference")
+                    | ("ltm virtual profiles", "profile")
+            );
+            if via == Via::Text && profile_attachment {
+                return target.kind().as_str().starts_with("ltm profile ");
+            }
             let same = |other: &&(&str, Via, Object<'_>)| {
                 other.0 == field && other.2.name() == target.name() && other.2 != target
             };
