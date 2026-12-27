@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::str::FromStr;
 
-use bigip_estate::{Estate, Field, Functions, Item};
+use bigip_estate::{Estate, Field, Functions, Item, Snapshot};
 use serde_json::{Map, Value as J};
 
 /// Borrow a string field from a JSON object (empty when absent / non-string).
@@ -47,6 +47,7 @@ fn barr<'a>(map: &'a Map<String, J>, key: &str) -> &'a [J] {
 /// One device's declared role/tier/label from a manifest entry.
 struct DeviceSpec {
     matcher: String,
+    report_source: Option<String>,
     role: Option<String>,
     tier: Option<i64>,
     label: Option<String>,
@@ -319,11 +320,122 @@ fn match_device(manifest: &Manifest, name: &str, devices: &[J]) -> Option<usize>
     if !manifest.canonical {
         return resolve_device(name, devices);
     }
+    let source = manifest
+        .devices
+        .iter()
+        .find(|device| device.matcher == name)
+        .and_then(|device| device.report_source.as_deref());
     let uri = format!("bigip://{name}");
-    devices.iter().position(|device| {
-        device.get("name").and_then(J::as_str) == Some(name)
-            || device.get("uri").and_then(J::as_str) == Some(uri.as_str())
-    })
+    let mut matched = devices.iter().enumerate().filter(|(_, device)| {
+        let device_uri = device.get("uri").and_then(J::as_str).unwrap_or_default();
+        if let Some(source) = source {
+            return device_uri == source || device_uri.rsplit('/').next() == Some(source);
+        }
+        device.get("name").and_then(J::as_str) == Some(name) || device_uri == uri
+    });
+    let first = matched.next()?.0;
+    matched.next().is_none().then_some(first)
+}
+
+/// Report-only input files use the estate's namespaced extension items.
+fn estate_file(item: &bigip_estate::Custom) -> Result<&str, String> {
+    item.labels
+        .as_ref()
+        .and_then(Field::value)
+        .and_then(|labels| labels.get("file"))
+        .filter(|file| !file.trim().is_empty())
+        .map(String::as_str)
+        .ok_or_else(|| format!("custom {} {} needs a file label", item.kind, item.name))
+}
+
+fn report_maps(snapshot: &Snapshot, manifest: &mut Manifest) -> Result<(), String> {
+    for (kind, output) in [
+        ("report/service-map", &mut manifest.service_map_file),
+        ("report/nat-map", &mut manifest.nat_map_file),
+    ] {
+        for item in snapshot.customs(kind) {
+            let file = estate_file(item)?;
+            if output.as_deref().is_some_and(|existing| existing != file) {
+                return Err(format!("more than one file declared for {kind}"));
+            }
+            *output = Some(file.to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn report_networks(
+    estate: &Estate,
+    snapshot: &Snapshot,
+    manifest: &mut Manifest,
+) -> Result<(), String> {
+    let mut zones = BTreeMap::<String, Vec<String>>::new();
+    let mut dns_files: BTreeMap<_, _> = snapshot
+        .customs("report/dns-zone-file")
+        .map(|item| (item.name.as_str(), item))
+        .collect();
+    for item in &estate.items {
+        match item {
+            Item::Network(network) => {
+                if let Some(zone) = network.zone.as_ref().and_then(Field::value) {
+                    zones
+                        .entry(zone.clone())
+                        .or_default()
+                        .push(network.prefix.to_string());
+                }
+                if let Some(label) = network
+                    .labels
+                    .as_ref()
+                    .and_then(Field::value)
+                    .and_then(|labels| labels.get("report-cidr-name"))
+                {
+                    manifest.cidr_names.push(CidrName {
+                        cidr: network.prefix.to_string(),
+                        label: label.clone(),
+                    });
+                }
+            }
+            Item::Zone(zone) => {
+                zones.entry(zone.name.clone()).or_default();
+            }
+            Item::Interface(interface) => manifest.interfaces.push(InterfaceSpec {
+                device: interface.device.clone(),
+                name: interface.name.clone(),
+                zone: interface.zone.as_ref().and_then(Field::value).cloned(),
+                address: interface
+                    .address
+                    .as_ref()
+                    .and_then(Field::value)
+                    .map(ToString::to_string),
+            }),
+            Item::DnsZone(zone) => {
+                let extension = dns_files.remove(zone.name.as_str());
+                let file = extension.map(estate_file).transpose()?.map(str::to_owned);
+                let zone_label = extension
+                    .and_then(|item| item.labels.as_ref())
+                    .and_then(Field::value)
+                    .and_then(|labels| labels.get("zone"))
+                    .cloned();
+                manifest.dns_zones.push(DnsZoneSpec {
+                    name: zone.name.clone(),
+                    file,
+                    zone: zone_label,
+                });
+            }
+            _ => {}
+        }
+    }
+    if let Some(name) = dns_files.keys().next() {
+        return Err(format!(
+            "custom report/dns-zone-file {name} has no matching dns-zone"
+        ));
+    }
+    manifest.zones.extend(
+        zones
+            .into_iter()
+            .map(|(name, cidrs)| ZoneSpec { name, cidrs }),
+    );
+    Ok(())
 }
 
 fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
@@ -333,6 +445,7 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
     };
     for estate in estates {
         let snapshot = estate.snapshot([]).map_err(|error| error.to_string())?;
+        report_maps(&snapshot, &mut manifest)?;
         let roles = estate
             .items
             .iter()
@@ -341,48 +454,18 @@ fn estate_manifest(estates: &[Estate]) -> Result<Manifest, String> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let mut zones = BTreeMap::<String, Vec<String>>::new();
-        for item in &estate.items {
-            match item {
-                Item::Network(network) => {
-                    if let Some(zone) = network.zone.as_ref().and_then(Field::value) {
-                        zones
-                            .entry(zone.clone())
-                            .or_default()
-                            .push(network.prefix.to_string());
-                    }
-                }
-                Item::Zone(zone) => {
-                    zones.entry(zone.name.clone()).or_default();
-                }
-                Item::Interface(interface) => manifest.interfaces.push(InterfaceSpec {
-                    device: interface.device.clone(),
-                    name: interface.name.clone(),
-                    zone: interface.zone.as_ref().and_then(Field::value).cloned(),
-                    address: interface
-                        .address
-                        .as_ref()
-                        .and_then(Field::value)
-                        .map(ToString::to_string),
-                }),
-                Item::DnsZone(zone) => manifest.dns_zones.push(DnsZoneSpec {
-                    name: zone.name.clone(),
-                    file: None,
-                    zone: None,
-                }),
-                _ => {}
-            }
-        }
-        manifest.zones.extend(
-            zones
-                .into_iter()
-                .map(|(name, cidrs)| ZoneSpec { name, cidrs }),
-        );
+        report_networks(estate, &snapshot, &mut manifest)?;
         manifest
             .devices
             .extend(snapshot.configured_devices().iter().map(|device| {
                 DeviceSpec {
                     matcher: device.name.clone(),
+                    report_source: device
+                        .labels
+                        .as_ref()
+                        .and_then(Field::value)
+                        .and_then(|labels| labels.get("report-source"))
+                        .cloned(),
                     role: device
                         .labels
                         .as_ref()
@@ -504,6 +587,7 @@ fn parse_manifest(text: &str) -> Result<Manifest, String> {
                 let (role, tier, label) = read_opts(&cmd[2..]);
                 devices.push(DeviceSpec {
                     matcher: cmd[1].clone(),
+                    report_source: None,
                     role,
                     tier,
                     label,
@@ -1049,16 +1133,22 @@ mod tests {
     #[test]
     fn sdk_estate_defines_links_and_providers() {
         let inputs = [
-            serde_json::json!({"name": "edge", "uri": "bigip://edge"}),
+            serde_json::json!({"name": "edge-host", "uri": "./fixtures/edge.ucs"}),
             serde_json::json!({"name": "core", "uri": "bigip://core"}),
         ];
         let estate = r"
 estate shops
-device edge -tier 2 -title {Shop edge}
+device edge -tier 2 -title {Shop edge} -labels {report-source edge.ucs}
 device core
 group core-pair -members {core}
 link edge core-pair -title {Backend traffic}
 provider addresses -kind ipam -used-by {core-pair} -endpoint ipam.example.test
+zone dmz
+network 192.0.2.0/24 -zone dmz -labels {report-cidr-name {Front end}}
+dns-zone example.test -by edge
+custom report/dns-zone-file example.test -labels {file example.zone zone dmz}
+custom report/service-map overrides -labels {file services.csv}
+custom report/nat-map translations -labels {file nat.csv}
 ";
         let result = build_architecture(&inputs, Some(estate));
         assert_eq!(result["devices"][0]["label"], "Shop edge");
@@ -1066,6 +1156,12 @@ provider addresses -kind ipam -used-by {core-pair} -endpoint ipam.example.test
         assert_eq!(result["links"][0]["label"], "Backend traffic");
         assert_eq!(result["providers"][0]["kind"], "ipam");
         assert_eq!(result["providers"][0]["usedBy"][0], "core-pair");
+        assert_eq!(result["zones"][0]["cidrs"][0], "192.0.2.0/24");
+        assert_eq!(result["dnsZones"][0]["file"], "example.zone");
+        assert_eq!(result["dnsZones"][0]["zone"], "dmz");
+        assert_eq!(result["maps"]["cidrNames"][0]["label"], "Front end");
+        assert_eq!(result["maps"]["serviceMap"], "services.csv");
+        assert_eq!(result["maps"]["natMap"], "nat.csv");
     }
 
     #[test]
