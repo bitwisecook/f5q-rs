@@ -38,15 +38,15 @@ jobs:
         run: |
           cargo build --locked --release -p f5q-browser --target wasm32-unknown-unknown
           wasm=target/wasm32-unknown-unknown/release/f5q_browser.wasm
-          wasm-bindgen --target nodejs --out-dir target/browser-smoke "$wasm"
-          node crates/f5q-browser/test/smoke.cjs
-          version=$(node -p "require('./target/browser-smoke/f5q_browser.js').engine_version()")
+          wasm-bindgen --target web --out-dir target/browser-dist "$wasm"
+          printf '{"type":"module"}\n' > target/browser-dist/package.json
+          version=$(node crates/f5q-browser/test/smoke.mjs)
           if [ -n "$RELEASE_TAG" ] && [ "$RELEASE_TAG" != "v$version" ]; then
             printf 'Release tag %s does not match F5Q %s\n' "$RELEASE_TAG" "$version" >&2
             exit 1
           fi
-          wasm-bindgen --target web --out-dir target/browser-dist "$wasm"
           cp LICENSE target/browser-dist/
+          git rev-parse HEAD > target/browser-dist/source-revision.txt
           mkdir -p dist
           tar -czf "dist/f5q-browser-$version.tar.gz" -C target/browser-dist .
           (cd dist && sha256sum f5q-browser-*.tar.gz > SHA256SUMS)

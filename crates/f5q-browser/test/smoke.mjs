@@ -1,8 +1,12 @@
 // Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
 // SPDX-License-Identifier: MIT
 
-const assert = require("node:assert/strict");
-const { run_query, engine_version } = require("../../../target/browser-smoke/f5q_browser.js");
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import init, { run_query, engine_version } from "../../../target/browser-dist/f5q_browser.js";
+
+const wasm = await readFile(new URL("../../../target/browser-dist/f5q_browser_bg.wasm", import.meta.url));
+await init({ module_or_path: wasm });
 
 const sources = JSON.stringify([
     ["saved.conf", "ltm pool /Common/p1 {\n    monitor /Common/old_mon\n}\n"],
@@ -15,3 +19,5 @@ assert.throws(
     () => run_query('.ltm.pool[] | .monitor = "/Common/new_mon"', sources, "", false),
     /read-only/,
 );
+
+console.log(engine_version());
