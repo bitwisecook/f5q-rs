@@ -913,7 +913,7 @@ mod session_tests {
             "0"
         );
         assert_eq!(
-            rendered(r#".ltm.monitor[] | referenced_by(.) | length"#).trim(),
+            rendered(".ltm.monitor[] | referenced_by(.) | length").trim(),
             "0"
         );
         assert!(
