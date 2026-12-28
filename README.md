@@ -32,6 +32,23 @@ const pools = run_query('.ltm.pool[] | ."full-path"', sources, "raw", false);
 The binding reads the supplied configuration in memory. It returns an error
 if the query produces configuration edits.
 
+## Query a pinned SDK view
+
+An application that already has an SDK view can share it with F5Q. Pass
+`snapshot.snapshot().view()` for an SDK projected inventory snapshot,
+or pass the view returned by an SDK load.
+
+```rust
+let session = f5q_query::ReadOnlySession::from_view("edge", view);
+let links = session.query(r#".ltm.virtual[] | refs(.)"#)?;
+```
+
+The session walks the supplied view's graph and resolves object queries by
+catalogue kind and full path. The graph keeps the view's observed scope
+and generations. A reference outside that scope can remain unresolved.
+Queries run on the supplied data without a device connection. Start a
+new session when the SDK captures a new view.
+
 ## Build from source
 
 Use Git with SHA-256 repository support and the Rust toolchain selected by
