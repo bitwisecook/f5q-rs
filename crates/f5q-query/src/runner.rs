@@ -271,6 +271,79 @@ fn build_named_roots(
     bindings
 }
 
+/// A read-only session over fixed configuration sources and device observations.
+/// The sources keep their parsed objects and reference graphs between queries.
+/// Start a new session to use a fresh device observation or changed source text.
+pub struct ReadOnlySession {
+    roots: Vec<Rc<Root>>,
+    named_roots: HashMap<String, Rc<Root>>,
+    options: QueryOptions,
+}
+
+impl ReadOnlySession {
+    /// Prepare sources and name bindings using the same options as [`run_query`].
+    ///
+    /// # Errors
+    /// Returns an error for an invalid side input or duplicate identities in a
+    /// merged namespace.
+    pub fn new(sources: &[(String, String)], options: QueryOptions) -> Result<Self, QueryError> {
+        let side_roots = build_side_roots(&options.side_inputs)?;
+        let roots: Vec<_> = sources
+            .iter()
+            .map(|(uri, text)| build_root(uri, text, &options))
+            .collect();
+        if options.merge {
+            detect_collisions(&roots)?;
+            crate::eval::MergedView::install(&roots);
+        }
+        let named_roots = build_named_roots(sources, &side_roots, &roots, &options);
+        Ok(Self {
+            roots,
+            named_roots,
+            options,
+        })
+    }
+
+    /// Evaluate an expression against the session's sources in input order.
+    ///
+    /// # Errors
+    /// Returns an error if parsing or evaluation fails, or if the expression
+    /// queues a configuration edit.
+    pub fn query(&self, query: &str) -> Result<Vec<(String, Vec<Value>)>, QueryError> {
+        let program = crate::parse_query(query)?;
+        let evaluate = |stmt, roots: &[Rc<Root>], values: &mut Vec<Value>| {
+            let edits =
+                eval_merge_statement(stmt, roots, &self.named_roots, &self.options, values)?;
+            if edits.has_edits() {
+                return Err(QueryError::edit(
+                    "a read-only query session cannot change its sources",
+                ));
+            }
+            Ok(())
+        };
+        if self.options.merge {
+            let Some(first) = self.roots.first() else {
+                return Ok(Vec::new());
+            };
+            let mut values = Vec::new();
+            for stmt in &program.statements {
+                evaluate(stmt, &self.roots, &mut values)?;
+            }
+            return Ok(vec![(first.uri.clone(), values)]);
+        }
+        self.roots
+            .iter()
+            .map(|root| {
+                let mut values = Vec::new();
+                for stmt in &program.statements {
+                    evaluate(stmt, std::slice::from_ref(root), &mut values)?;
+                }
+                Ok((root.uri.clone(), values))
+            })
+            .collect()
+    }
+}
+
 /// Parse *query* and run it against each `(uri, source)` in *sources*.
 ///
 /// The per-file (non-merge) path: the expression is parsed once and
@@ -716,6 +789,35 @@ fn emit_merge_edits(
                 rename_reports: renames,
                 field_edits,
             },
+        ));
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn sessions_share_parsed_sources_and_do_not_apply_edits() {
+        let sources = vec![(
+            "checkout.conf".to_owned(),
+            "ltm pool /Common/checkout {\n description original\n}\n".to_owned(),
+        )];
+        let session = ReadOnlySession::new(&sources, QueryOptions::default()).unwrap();
+        let graph = session.roots[0].graph();
+        let before = session.query(".ltm.pool[].description").unwrap();
+        assert!(matches!(before[0].1.as_slice(), [Value::Str(value)] if value == "original"));
+        assert!(
+            session
+                .query(".ltm.pool[] | .description = \"changed\"")
+                .is_err()
+        );
+        let after = session.query("$checkout.ltm.pool[].description").unwrap();
+        assert!(matches!(after[0].1.as_slice(), [Value::Str(value)] if value == "original"));
+        assert!(Rc::ptr_eq(&graph, &session.roots[0].graph()));
+        assert!(Rc::ptr_eq(
+            &session.roots[0],
+            &session.named_roots["checkout"]
         ));
     }
 }

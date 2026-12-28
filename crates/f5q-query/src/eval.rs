@@ -30,8 +30,8 @@ use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 
 use bigip_archive::ConfigSet;
-use bigip_conf::parser::{BigipConfig, parse_bigip_conf};
 use bigip_conf_tree::objects::quote;
+use bigip_conf_tree::parser::{BigipConfig, parse_bigip_conf};
 use bigip_object::View;
 
 use crate::ast::{Expr, LitValue, PathStep};

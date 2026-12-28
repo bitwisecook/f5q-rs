@@ -13,7 +13,7 @@
 //!
 //! Each returns the integer occurrence / match count.
 
-use bigip_conf::value::{Folder, ObjectPath};
+use bigip_conf_tree::value::{Folder, ObjectPath};
 use regex::Regex;
 
 use crate::edit_plan::{After, Before, EditOp, PrefixRewrite};

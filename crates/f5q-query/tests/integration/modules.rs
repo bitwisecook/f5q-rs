@@ -169,9 +169,9 @@ fn sys_file_ssl_cert_projects_through_x509_from_config() {
         LAB_PLATFORM,
         "lab_platform.conf",
         r#".sys["file-ssl-cert"][] | x509_from_config(.) as $x
-           | tsv(.name, $x.not_after, $x.key_size)"#,
-        "app.example.test.crt\t2026-06-04T12:00:00+00:00\t2048\n\
-         legacy.example.test.crt\t2025-01-01T00:00:00+00:00\t1024",
+           | tsv(.name, $x.not_after, $x.key_size, $x.serial)"#,
+        "app.example.test.crt\t2026-06-04T12:00:00+00:00\t2048\t123456789\n\
+         legacy.example.test.crt\t2025-01-01T00:00:00+00:00\t1024\t12345678A",
     );
 }
 

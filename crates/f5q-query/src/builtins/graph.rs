@@ -18,7 +18,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use bigip_conf::value::ObjectPath;
+use bigip_conf_tree::value::ObjectPath;
 use bigip_object::Object;
 
 use crate::errors::QueryError;
