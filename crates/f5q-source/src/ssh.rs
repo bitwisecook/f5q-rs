@@ -18,7 +18,7 @@ use super::rest::authority;
 
 /// The carrier of tmsh reads. They share one login, which costs more than a
 /// read, and a walk of the links has about 300 reads.
-pub(in crate::commands) fn reads(credentials: &Credentials) -> Result<Ssh, String> {
+pub fn reads(credentials: &Credentials) -> Result<Ssh, String> {
     let authority = authority(&credentials.host, credentials.ssh_port);
     let password = credentials.password.clone();
     let given = move |_: &Call, _: &str, _: &str| Ok(password.as_str().into());

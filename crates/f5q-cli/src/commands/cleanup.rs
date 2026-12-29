@@ -4,11 +4,13 @@
 //! `f5 cleanup` (alias `clean`) — emit `tmsh delete` commands for objects
 //! unreferenced by any virtual / wide-IP.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use bigip_conf::cleanup::{compute_cleanup, report_to_json};
+use f5q_source::cleanup::{Keep, unknown_users};
 use tcl_cli_support::{OutputTarget, write_text_output};
+
+use super::answer::{Answer, Form, answer_each};
 
 /// Read `inputs` into one view (UCS-aware) and emit a cleanup script
 /// (or JSON report). `--keep` entries ending in `/` are partition prefixes;
@@ -19,47 +21,41 @@ pub fn run_cleanup(
     no_keep_common: bool,
     json: bool,
     output: Option<&Path>,
-    passphrase: &crate::cli::PassphraseArgs,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = passphrase.to_options();
-    let paths: Vec<String> = inputs
-        .iter()
-        .map(|p| {
-            p.to_str()
-                .map(str::to_owned)
-                .ok_or_else(|| anyhow::anyhow!("input path is not representable as Unicode"))
-        })
-        .collect::<anyhow::Result<_>>()?;
-    let loaded =
-        bigip_conf::input::load_paths(&paths, &opts).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let view = super::object_view(&loaded);
-    let files = super::view_files(&loaded);
-
-    // Split --keep into exact paths and partition prefixes (trailing '/').
-    let mut keep_paths: HashSet<String> = HashSet::new();
-    let mut keep_partitions: Vec<String> = Vec::new();
-    for entry in keep {
-        if entry.ends_with('/') {
-            keep_partitions.push(entry.clone());
-        } else {
-            keep_paths.insert(entry.clone());
-        }
-    }
+    let mut wanted = keep.to_vec();
     if !no_keep_common {
-        keep_partitions.push("/Common/".to_owned());
+        wanted.push("/Common/".to_owned());
     }
 
-    let report = compute_cleanup(&view, &files, &keep_paths, &keep_partitions);
+    let form = if json { Form::Json } else { Form::Text("#") };
+    let answer = answer_each(inputs, sources, form, |configuration| {
+        let users = unknown_users(configuration);
+        if !users.is_empty() {
+            anyhow::bail!("cannot tell what is unused, because these were not read: {users:?}");
+        }
+        let view = super::object_view(&configuration.loaded);
+        let files = super::view_files(&configuration.loaded);
 
-    let mut rendered = if json {
-        report_to_json(&report)
-    } else {
-        report.tmsh_script.clone()
-    };
-    if !rendered.ends_with('\n') {
-        rendered.push('\n');
-    }
+        let keep = Keep::new(&view, &files, &wanted);
+        for warning in keep.warnings() {
+            eprintln!("warning: {}: {warning}", configuration.uri());
+        }
+        let report = compute_cleanup(&view, &files, &keep.paths, &keep.prefixes);
 
-    write_text_output(&OutputTarget::from_arg(output), &rendered)?;
-    Ok(0)
+        let mut rendered = if json {
+            report_to_json(&report)
+        } else {
+            report.tmsh_script.clone()
+        };
+        if !rendered.ends_with('\n') {
+            rendered.push('\n');
+        }
+        Ok(Answer {
+            text: rendered,
+            code: 0,
+        })
+    })?;
+    write_text_output(&OutputTarget::from_arg(output), &answer.text)?;
+    Ok(answer.code)
 }

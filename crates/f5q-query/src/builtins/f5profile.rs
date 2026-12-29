@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use bigip_conf::profile_graph::ProfileRegistry;
+use bigip_conf_tree::profile_graph::ProfileRegistry;
 use indexmap::IndexMap;
 use tcl_bigip_schema::profile_defaults::{
     BigipVersion, profile_field_default, profile_field_defaults,

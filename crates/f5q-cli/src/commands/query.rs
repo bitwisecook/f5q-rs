@@ -36,19 +36,22 @@
 //! `sys file ssl-cert` / `cm cert` projections
 //! (`.sys["file-ssl-cert"][] | ucs_cert(.)`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use bigip_conf::input::{PathError, read_source, resolve_passphrase};
 use f5q_query::objects::Supplied;
 use f5q_query::value::Value;
 use f5q_query::{QueryError, QueryOptions, QueryResult, TokenKind, output, run_query, tokenise};
 
-use super::input::read_input;
-use super::live::{self, Live};
+use f5q_source::live::Live;
+use f5q_source::{Options, Source, is_remote};
+
 use crate::cli::FormatArgs;
 
+use bigip_conf::hide::{hide_in_block, hide_secrets};
 use tcl_cli_support::difflib;
 
 /// Resolve the config provider's local file URI or an already native path.
@@ -69,6 +72,13 @@ pub(super) fn ucs_uri_to_path(config_uri: &str) -> Option<String> {
     } else {
         Some(config_uri.to_owned())
     }
+}
+
+/// The path of each archive of an estate, by the URI of its device.
+type Archives = Rc<HashMap<String, String>>;
+
+fn archive_path(archives: &Archives, uri: &str) -> Option<String> {
+    archives.get(uri).cloned().or_else(|| ucs_uri_to_path(uri))
 }
 
 #[derive(Default)]
@@ -98,11 +108,14 @@ type ProviderSources = std::rc::Rc<std::cell::RefCell<QueryProviderSources>>;
 /// Build the `ucs_cert` reader the query engine injects: map a cert object's
 /// `config_uri` + filestore `cache-path` to an `x509_parse`-shaped value,
 /// reading the PEM out of the (possibly encrypted) UCS.
-fn make_ucs_cert_reader(sources: ProviderSources) -> f5q_query::eval::UcsCertReader {
+fn make_ucs_cert_reader(
+    archives: Archives,
+    sources: ProviderSources,
+) -> f5q_query::eval::UcsCertReader {
     let opts = crate::cli::PassphraseArgs::default().to_options();
     std::rc::Rc::new(
         move |config_uri: &str, cache_path: &str| -> Result<Value, QueryError> {
-            let path = ucs_uri_to_path(config_uri).ok_or_else(|| {
+            let path = archive_path(&archives, config_uri).ok_or_else(|| {
                 QueryError::builtin(format!(
                     "ucs_cert: source {config_uri} is not a local file-backed UCS"
                 ))
@@ -139,14 +152,14 @@ fn file_entry_fields(entry: &bigip_archive::UcsFileEntry) -> [(String, Value); 4
 }
 
 /// Enumerate forensic members or read an explicit member under the UCS owner.
-fn make_files_reader(sources: ProviderSources) -> f5q_query::eval::FilesReader {
+fn make_files_reader(archives: Archives, sources: ProviderSources) -> f5q_query::eval::FilesReader {
     use bigip_archive::{MemberScope, list_ucs_members};
     use f5q_query::eval::FileOp;
 
     let opts = crate::cli::PassphraseArgs::default().to_options();
     std::rc::Rc::new(
         move |config_uri: &str, op: &FileOp| -> Result<Value, QueryError> {
-            let path = ucs_uri_to_path(config_uri).ok_or_else(|| {
+            let path = archive_path(&archives, config_uri).ok_or_else(|| {
                 QueryError::builtin(format!(
                     "files: source {config_uri} is not a local file-backed UCS"
                 ))
@@ -710,6 +723,7 @@ pub struct QueryFlags {
     pub write: bool,
     pub in_place: bool,
     pub strict: bool,
+    pub show_secrets: bool,
 }
 
 /// The live-probe flags (`--enable-probes` / `--ca-bundle`). Threaded
@@ -819,7 +833,13 @@ pub fn run_query_verb(
     let opts = crate::cli::PassphraseArgs::default().to_options();
     let mut sources: Vec<(String, String)> = Vec::with_capacity(path_strs.len());
     let mut supplied = std::collections::HashMap::new();
-    let mut devices: BTreeMap<String, Live> = BTreeMap::new();
+    let mut devices = Devices::default();
+    let mut archives = HashMap::new();
+    let options = Options {
+        insecure: connection.insecure,
+        no_prompt: connection.no_prompt,
+        passphrase: opts.clone(),
+    };
     let mut path_for_uri: Vec<(String, String)> = Vec::new();
     let mut faithful_inputs = Vec::new();
     for path_str in &path_strs {
@@ -832,49 +852,56 @@ pub fn run_query_verb(
             );
             return Ok(2);
         }
-        if live::is_live(path_str) {
-            if flags.in_place {
-                eprintln!("error: {READ_ONLY}");
-                return Ok(2);
-            }
-            if devices.contains_key(path_str) {
-                eprintln!("error: duplicate input {path_str}");
-                return Ok(2);
-            }
-            let device = Live::open(path_str, connection.insecure, connection.no_prompt)
-                .map_err(anyhow::Error::msg)?;
-            devices.insert(path_str.clone(), device);
-            path_for_uri.push((path_str.clone(), path_str.clone()));
-            sources.push((path_str.clone(), String::new()));
-            continue;
+        let remote = is_remote(path_str);
+        if remote && flags.in_place {
+            eprintln!("error: {READ_ONLY}");
+            return Ok(2);
         }
-        let input = match read_input(path_str, &opts) {
-            Ok(input) => input,
+        let opened = match f5q_source::open(path_str, false, &options) {
+            Ok(opened) => opened,
             Err(e) => {
                 eprintln!("error: {e}");
                 return Ok(2);
             }
         };
-        let uri = input.uri;
-        faithful_inputs.push(input.faithful);
-        if let Some((_, prev)) = path_for_uri.iter().find(|(u, _)| *u == uri) {
-            let label = if path_str == "-" {
-                "stdin"
-            } else {
-                path_str.as_str()
-            };
-            if prev == path_str {
-                eprintln!("error: duplicate input {label}");
-            } else {
-                eprintln!("error: duplicate input {label} (already read as {prev})");
+        for named in opened {
+            let uri = named.uri;
+            if let Some((_, prev)) = path_for_uri.iter().find(|(u, _)| *u == uri) {
+                let label = match path_str.as_str() {
+                    "-" => "stdin",
+                    _ if remote => uri.as_str(),
+                    path => path,
+                };
+                if prev == path_str {
+                    eprintln!("error: duplicate input {label}");
+                } else {
+                    eprintln!("error: duplicate input {label} (already read as {prev})");
+                }
+                return Ok(2);
             }
-            return Ok(2);
+            path_for_uri.push((uri.clone(), path_str.clone()));
+            let text = match named.source {
+                Source::File(input) => {
+                    faithful_inputs.push(input.faithful);
+                    if let Some(archive) = input.archive {
+                        supplied.insert(uri.clone(), Supplied::Archive(archive));
+                    }
+                    if remote {
+                        archives.insert(uri.clone(), input.path);
+                    }
+                    input.source
+                }
+                Source::Device(device) => {
+                    devices.live.insert(uri.clone(), *device);
+                    String::new()
+                }
+                Source::Fault(why) => {
+                    devices.faults.insert(uri, why);
+                    continue;
+                }
+            };
+            sources.push((uri, text));
         }
-        path_for_uri.push((uri.clone(), path_str.clone()));
-        if let Some(archive) = input.archive {
-            supplied.insert(uri.clone(), Supplied::Archive(archive));
-        }
-        sources.push((uri, input.source));
     }
 
     // Translate `--name N=PATH` (path-string) to URI keys for the runner.
@@ -937,13 +964,14 @@ pub fn run_query_verb(
     // Side inputs participate in the multi-file source count (banner / JSON
     // envelope) but never iterate as the primary `.` input: they live in
     // `sources` yet are skipped by the per-file loop's source check.
-    let n_sources = sources.len() + side_inputs.len();
+    let n_sources = sources.len() + devices.faults.len() + side_inputs.len();
 
     for (_, text) in &sources {
         super::warn_of_repeated(&f5q_query::view::unmerged_definitions(text));
     }
 
     let provider_sources = ProviderSources::default();
+    let archives = Rc::new(archives);
     let mut query_opts = QueryOptions {
         names: resolved_names,
         partitions: resolved_partitions,
@@ -953,25 +981,32 @@ pub fn run_query_verb(
         // `ucs_cert` re-opens a cert from inside a UCS (decrypt + un-tar);
         // inject a reader using the same passphrase resolution the input
         // loader uses.
-        ucs_cert_reader: Some(make_ucs_cert_reader(std::rc::Rc::clone(&provider_sources))),
+        ucs_cert_reader: Some(make_ucs_cert_reader(
+            Rc::clone(&archives),
+            Rc::clone(&provider_sources),
+        )),
         // `files` / `file` / `glob` / `grep` read the OS files inside a UCS;
         // inject a reader over the same passphrase resolution.
-        files_reader: Some(make_files_reader(std::rc::Rc::clone(&provider_sources))),
+        files_reader: Some(make_files_reader(archives, Rc::clone(&provider_sources))),
         merge: flags.merge,
+        show_secrets: flags.show_secrets,
         supplied,
-        touched: (!devices.is_empty()).then(Default::default),
+        touched: (!devices.live.is_empty()).then(Default::default),
     };
 
-    let result = match query_devices(expression, &sources, &mut query_opts, &mut devices) {
+    let result = match query_devices(expression, &mut sources, &mut query_opts, &mut devices) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: {e}");
             return Ok(2);
         }
     };
+    for (uri, why) in &devices.faults {
+        eprintln!("warning: {uri} is not in the answer: {why}");
+    }
 
     if result.has_mutation {
-        if !devices.is_empty() {
+        if path_for_uri.iter().any(|(_, path)| is_remote(path)) {
             eprintln!("error: {READ_ONLY}");
             return Ok(2);
         }
@@ -986,39 +1021,66 @@ pub fn run_query_verb(
         return emit_mutation(&result, &path_for_uri, flags, format);
     }
 
-    let code = emit_values(&result, n_sources, mode, render_opts, flags.strict)?;
-    if flags.strict && devices.values().any(Live::incomplete) {
+    let faults = &devices.faults;
+    let code = emit_values(&result, faults, n_sources, mode, render_opts, flags.strict)?;
+    if flags.strict && (!faults.is_empty() || devices.live.values().any(Live::incomplete)) {
         eprintln!("error: --strict: a kind was not read, so the answer can be incomplete");
         return Ok(2);
     }
     Ok(code)
 }
 
-const READ_ONLY: &str = "a query cannot change a device, and rest:// or tmsh:// is one";
+const READ_ONLY: &str = "a query cannot change a device or an estate";
+
+/// The devices of a query, by the URI of their source.
+#[derive(Default)]
+struct Devices {
+    live: BTreeMap<String, Live>,
+    /// The devices of an estate that cannot be read, and why.
+    faults: BTreeMap<String, String>,
+}
 
 /// Runs the query, and reads each kind that it looks at from the devices until
 /// it looks at no other. A run without all of its kinds can fail, so only the
-/// last run counts.
+/// last run counts. If one of several sources cannot be read, the others still
+/// answer.
 fn query_devices(
     expression: &str,
-    sources: &[(String, String)],
+    sources: &mut Vec<(String, String)>,
     options: &mut QueryOptions,
-    devices: &mut BTreeMap<String, Live>,
+    devices: &mut Devices,
 ) -> Result<QueryResult, String> {
+    let alone = sources.len() + devices.faults.len() == 1;
     loop {
+        if sources.is_empty() {
+            let faults = devices.faults.iter();
+            let faults: Vec<_> = faults.map(|(uri, why)| format!("{uri}: {why}")).collect();
+            return Err(faults.join("; "));
+        }
         let result = run_query(expression, sources, options);
         let mut more = false;
         let touched = options.touched.as_ref().map(|touched| touched.take());
         let touched = touched.unwrap_or_default();
         for ((uri, kind), named) in &touched {
-            if let Some(device) = devices.get_mut(uri) {
-                more |= device.load(kind, *named)?;
+            let Some(device) = devices.live.get_mut(uri) else {
+                continue;
+            };
+            match device.load(kind, *named) {
+                Ok(new) => more |= new,
+                Err(why) if alone => return Err(why),
+                Err(why) => {
+                    devices.live.remove(uri);
+                    options.supplied.remove(uri);
+                    sources.retain(|(source, _)| source != uri);
+                    devices.faults.insert(uri.clone(), why);
+                    more = true;
+                }
             }
         }
         if !more {
             return result.map_err(|error| error.to_string());
         }
-        for (uri, device) in devices.iter() {
+        for (uri, device) in &devices.live {
             let views = Supplied::Device(device.views());
             options.supplied.insert(uri.clone(), views);
         }
@@ -1087,8 +1149,11 @@ fn emit_mutation(
         // The shared `difflib` yields the diff as a line list (each line keeps
         // its terminator); the default unified-diff context is 3 — join the
         // lines to reproduce the previous concatenated string.
-        let diff = difflib::unified_diff(&a, &b, &from, &to, 3).join("");
-        write!(out, "{diff}")?;
+        let mut diff = difflib::unified_diff(&a, &b, &from, &to, 3);
+        if !flags.show_secrets {
+            hide_in_diff(&mut diff, &[&applied.original, &applied.new_source]);
+        }
+        write!(out, "{}", diff.join(""))?;
     }
     if !any_changed {
         if flags.strict {
@@ -1103,9 +1168,33 @@ fn emit_mutation(
     Ok(0)
 }
 
+/// Hides the secrets in the lines of a diff. A line does not show its object, so
+/// the whole texts tell which lines have a secret.
+fn hide_in_diff(diff: &mut [String], texts: &[&str]) {
+    let mut hidden = HashMap::new();
+    for text in texts {
+        let shown = hide_secrets(text).0;
+        // A value of several lines has one line in the other text.
+        if shown.lines().count() == text.lines().count() {
+            hidden.extend(text.lines().zip(shown.lines().map(str::to_owned)));
+        }
+    }
+    for line in diff {
+        let Some((mark, rest)) = line.split_at_checked(1) else {
+            continue;
+        };
+        let text = rest.trim_end_matches(['\r', '\n']);
+        *line = match hidden.get(text) {
+            Some(shown) => format!("{mark}{shown}{}", &rest[text.len()..]),
+            None => format!("{mark}{}", hide_in_block("", rest)),
+        };
+    }
+}
+
 /// Render the per-file values (read path).
 fn emit_values(
     result: &f5q_query::QueryResult,
+    faults: &BTreeMap<String, String>,
     n_sources: usize,
     mode: &str,
     render_opts: &BTreeMap<String, String>,
@@ -1119,7 +1208,7 @@ fn emit_values(
 
     // Multi-file `--json` → one top-level envelope of {uri, values}.
     if multi && mode == "json" {
-        let envelope: Vec<Value> = result
+        let mut envelope: Vec<Value> = result
             .values_per_file
             .iter()
             .map(|(uri, values)| {
@@ -1132,6 +1221,12 @@ fn emit_values(
                 ])
             })
             .collect();
+        envelope.extend(faults.iter().map(|(uri, why)| {
+            Value::object([
+                ("uri".to_owned(), Value::Str(uri.clone())),
+                ("error".to_owned(), Value::Str(why.clone())),
+            ])
+        }));
         let rendered = f5q_query::jsonfmt::to_pretty(&Value::List(envelope));
         writeln!(out, "{rendered}")?;
         return Ok(empty_match_exit_code(any_matched, strict));
@@ -1197,7 +1292,7 @@ mod certificate_test_fixture;
 
 #[cfg(test)]
 mod provider_source_tests {
-    use super::{ProviderSources, make_files_reader};
+    use super::{Archives, ProviderSources, make_files_reader};
     use f5q_query::eval::FileOp;
     use f5q_query::value::Value;
 
@@ -1221,7 +1316,7 @@ mod provider_source_tests {
             let original = archive.into_inner().unwrap().finish().unwrap();
             std::fs::write(&path, &original).unwrap();
             let sources = ProviderSources::default();
-            let reader = make_files_reader(sources.clone());
+            let reader = make_files_reader(Archives::default(), sources.clone());
             let value = reader(
                 path.to_str().unwrap(),
                 &FileOp::Exact("etc/motd".to_owned()),
@@ -1253,7 +1348,7 @@ mod provider_source_tests {
 
 #[cfg(test)]
 mod ucs_cert_tests {
-    use super::{ProviderSources, make_ucs_cert_reader, ucs_uri_to_path};
+    use super::{Archives, ProviderSources, make_ucs_cert_reader, ucs_uri_to_path};
     use f5q_query::value::Value;
     use tcl_source_store::file_uri::{FileUriEscaping, from_path};
 
@@ -1275,7 +1370,7 @@ mod ucs_cert_tests {
         let (archive, expected_fp) = fixture();
         let fixture =
             from_path(&archive.path, FileUriEscaping::Unreserved).expect("temporary UCS URI");
-        let reader = make_ucs_cert_reader(ProviderSources::default());
+        let reader = make_ucs_cert_reader(Archives::default(), ProviderSources::default());
         let value = reader(&fixture, CACHE_PATH).expect("reader reads + parses the cert");
         let Value::Object(map) = value else {
             panic!("ucs_cert must return an x509 dict");
@@ -1301,7 +1396,10 @@ mod ucs_cert_tests {
         let (uri, src) =
             bigip_conf::input::read_path(&archive.path, false, &pass).expect("UCS reads as an SCF");
         let opts = f5q_query::QueryOptions {
-            ucs_cert_reader: Some(make_ucs_cert_reader(ProviderSources::default())),
+            ucs_cert_reader: Some(make_ucs_cert_reader(
+                Archives::default(),
+                ProviderSources::default(),
+            )),
             ..f5q_query::QueryOptions::default()
         };
         let result = f5q_query::run_query(
@@ -1331,7 +1429,7 @@ mod ucs_cert_tests {
         let (archive, _) = fixture();
         let fixture =
             from_path(&archive.path, FileUriEscaping::Unreserved).expect("temporary UCS URI");
-        let reader = make_ucs_cert_reader(ProviderSources::default());
+        let reader = make_ucs_cert_reader(Archives::default(), ProviderSources::default());
         let err = reader(&fixture, "/config/filestore/nope_1").unwrap_err();
         assert!(format!("{err}").contains("ucs_cert"), "got: {err}");
     }

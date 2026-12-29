@@ -1,28 +1,36 @@
-# Migrate every IPv4 virtual server into the equivalent IPv6 stanza
-# using a JSON map of IPv4 network -> IPv6 network.
+# Make an IPv6 virtual server for each IPv4 virtual server.
 #
-# Run:
-#   f5 query \
-#     --raw \
+# The query reads a configuration and a file of networks.
+# It prints new configuration, and it changes no file and no device.
+#
+# Run it from the root of the repository:
+#
+#   f5 query --raw \
 #     -f fixtures/for_f5_query/examples/migrate_v4_to_v6.f5q \
-#     --input-json netmap.json=fixtures/for_f5_query/examples/v4_to_v6_map.json \
+#     --input-json netmap=fixtures/for_f5_query/examples/v4_to_v6_map.json \
 #     fixtures/for_f5_query/examples/v4_ltm.conf
 #
-# The map file is a JSON array of {"v4": cidr, "v6": cidr} pairs.  Each
-# IPv4 VS destination is rebased into the v6 prefix that covers its
-# source network — host bits are preserved, so 10.0.0.20 in the
-# 10.0.0.0/8 -> 2001:db8:a::/48 mapping becomes 2001:db8:a::14.
-#
-# Pipe to a file to land a self-contained SCF that can be `tmsh load`-ed.
+# netmap is a list of pairs. Each pair has an IPv4 network (v4) and an IPv6 network (v6).
+# The host part of an address stays the same.
+# For example, 10.0.0.20 becomes 2001:db8:a::14 if 10.0.0.0/8 becomes 2001:db8:a::/48.
 
+# Read each virtual server that has an IPv4 address.
 .ltm.virtual[]
 | select(is_ipv4(host(.destination)))
 | . as $vs
+
+# Find the pair with the network of this address. A virtual server without a pair gives no output.
 | $netmap[] as $m
 | select(in_cidr(host($vs.destination), $m.v4))
+
+# Write the new virtual server. It has the same name with _v6 at the end.
 | "ltm virtual /" + partition($vs.destination) + "/" + $vs.name + "_v6 {\n"
+
+# Put the host part in the IPv6 network. BIG-IP writes a dot between an IPv6 address and its port.
 + "    destination /" + partition($vs.destination) + "/"
 + ip_translate($m.v4, $m.v6, host($vs.destination)) + "." + str(port($vs.destination)) + "\n"
 + "    ip-protocol tcp\n"
+
+# Use the pool of the IPv4 virtual server. Its members do not change.
 + "    pool " + str($vs.pool) + "\n"
 + "}"

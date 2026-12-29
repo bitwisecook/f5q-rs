@@ -12,7 +12,7 @@ use super::auth::Credentials;
 
 /// An exchange that sends the account with each request, so that a read-only
 /// account needs no login token.
-pub(in crate::commands) type Exchange = Session<Https>;
+pub type Exchange = Session<Https>;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RESPONSE_LIMIT: u64 = 256 * 1024 * 1024;
@@ -28,7 +28,7 @@ pub fn authority(host: &str, port: u16) -> String {
 }
 
 /// `timeout` is in seconds for one exchange. Zero is no limit.
-pub(in crate::commands) fn exchange(
+pub fn exchange(
     credentials: &Credentials,
     insecure: bool,
     timeout: f64,
@@ -55,7 +55,7 @@ pub(in crate::commands) fn exchange(
     ))
 }
 
-pub(in crate::commands) fn driver(
+pub fn driver(
     credentials: &Credentials,
     insecure: bool,
     timeout: f64,

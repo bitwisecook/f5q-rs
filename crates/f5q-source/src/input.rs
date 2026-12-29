@@ -15,7 +15,9 @@ use bigip_archive::{
 };
 use bigip_conf::input::{PassphraseOptions, PathError, read_source, resolve_passphrase};
 
-pub(super) struct Input {
+pub struct Input {
+    /// The path, or `-`.
+    pub path: String,
     pub uri: String,
     pub source: String,
     pub archive: Option<Rc<ConfigSet>>,
@@ -24,8 +26,21 @@ pub(super) struct Input {
     pub faithful: Result<(), PathError>,
 }
 
-/// Reads a file, or the standard input for `-`.
-pub(super) fn read_input(path: &str, options: &PassphraseOptions) -> Result<Input, PathError> {
+/// Reads a file, or the standard input for `-`. `strict` refuses text that
+/// does not hold each byte of the file.
+pub fn read_input(
+    path: &str,
+    strict: bool,
+    options: &PassphraseOptions,
+) -> Result<Input, PathError> {
+    let mut input = read_any(path, options)?;
+    if strict {
+        std::mem::replace(&mut input.faithful, Ok(()))?;
+    }
+    Ok(input)
+}
+
+fn read_any(path: &str, options: &PassphraseOptions) -> Result<Input, PathError> {
     let stdin = path == "-";
     let suffix = Path::new(path).extension();
     let archive_name = suffix.is_some_and(|suffix| {
@@ -50,13 +65,14 @@ pub(super) fn read_input(path: &str, options: &PassphraseOptions) -> Result<Inpu
     };
     if is_pgp_bytes(&raw) || (is_ucs_bytes(&raw) && (stdin || archive_name)) {
         let uri = if stdin { uri } else { file_uri(path)? };
-        return read_archive(uri, &raw, label, options);
+        return read_archive(path, uri, &raw, label, options);
     }
     if stdin {
         let faithful = std::str::from_utf8(&raw)
             .map(|_| ())
             .map_err(|error| PathError::Io(format!("invalid UTF-8 in input: {error}")));
         return Ok(Input {
+            path: path.to_owned(),
             uri,
             source: String::from_utf8_lossy(&raw).into_owned(),
             archive: None,
@@ -66,6 +82,7 @@ pub(super) fn read_input(path: &str, options: &PassphraseOptions) -> Result<Inpu
     let input = read_source(path, false, options)?;
     let faithful = input.require_faithful();
     Ok(Input {
+        path: path.to_owned(),
         uri: input.uri,
         source: input.source,
         archive: None,
@@ -74,6 +91,7 @@ pub(super) fn read_input(path: &str, options: &PassphraseOptions) -> Result<Inpu
 }
 
 fn read_archive(
+    path: &str,
     uri: String,
     raw: &[u8],
     label: &str,
@@ -100,6 +118,7 @@ fn read_archive(
         (source.text().to_owned(), faithful)
     };
     Ok(Input {
+        path: path.to_owned(),
         uri,
         source,
         archive,
@@ -137,7 +156,7 @@ mod tests {
             ..PassphraseOptions::default()
         };
         for name in ["sample.ucs", "sample-encrypted.ucs", "ucs-cert-sample.ucs"] {
-            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../f5q-cli/tests/fixtures");
             let path = directory.join(format!("a b~é {name}"));
             std::fs::copy(fixture.join(name), &path).unwrap();
             let path = path.to_str().unwrap();

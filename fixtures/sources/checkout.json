@@ -318,6 +318,68 @@
    "state": "unchecked"
   }
  ],
+ "ltm/policy": [
+  {
+   "kind": "tm:ltm:policy:policystate",
+   "name": "paths",
+   "partition": "Shop",
+   "fullPath": "/Shop/paths",
+   "generation": 44,
+   "selfLink": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths?ver=21.1.0",
+   "status": "published",
+   "strategy": "/Common/first-match",
+   "strategyReference": {
+    "link": "https://localhost/mgmt/tm/ltm/policy-strategy/~Common~first-match?ver=21.1.0"
+   },
+   "references": {},
+   "rulesReference": {
+    "link": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths/rules?ver=21.1.0",
+    "isSubcollection": true,
+    "items": [
+     {
+      "kind": "tm:ltm:policy:rules:rulesstate",
+      "name": "images",
+      "fullPath": "images",
+      "generation": 44,
+      "selfLink": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths/rules/images?ver=21.1.0",
+      "ordinal": 0,
+      "actionsReference": {
+       "link": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths/rules/images/actions?ver=21.1.0",
+       "isSubcollection": true,
+       "items": [
+        {
+         "kind": "tm:ltm:policy:rules:actions:actionsstate",
+         "name": "0",
+         "fullPath": "0",
+         "generation": 44,
+         "selfLink": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths/rules/images/actions/0?ver=21.1.0",
+         "code": 0,
+         "expirySecs": 0,
+         "forward": true,
+         "length": 0,
+         "offset": 0,
+         "pool": "/Shop/images",
+         "poolReference": {
+          "link": "https://localhost/mgmt/tm/ltm/pool/~Shop~images?ver=21.1.0"
+         },
+         "port": 0,
+         "request": true,
+         "select": true,
+         "status": 0,
+         "timeout": 0,
+         "vlanId": 0
+        }
+       ]
+      },
+      "conditionsReference": {
+       "link": "https://localhost/mgmt/tm/ltm/policy/~Shop~paths/rules/images/conditions?ver=21.1.0",
+       "isSubcollection": true
+      }
+     }
+    ]
+   }
+  }
+ ],
  "ltm/rule": [
   {
    "kind": "tm:ltm:rule:rulestate",

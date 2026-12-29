@@ -31,7 +31,9 @@ use crate::eval::{EvalContext, Root, Touched, evaluate_statement};
 use crate::inputs::{InputSpec, parse_input};
 use crate::objects::Supplied;
 use crate::value::Value;
-use crate::view::listed_partition;
+use crate::view::{ObjectGraph, listed_partition};
+use bigip_conf::hide::HIDDEN;
+use bigip_object::View;
 
 /// Explicit, ambient-free configuration for a query run.
 ///
@@ -76,6 +78,9 @@ pub struct QueryOptions {
     /// files, and two sources defining the same `(kind, full-path)` are
     /// refused. When `false` (the default) the query runs once per source.
     pub merge: bool,
+    /// Give the values of the secrets in a file. When `false`, a query gives
+    /// `<REDACTED>` in place of each one. A device never gives them.
+    pub show_secrets: bool,
     /// For each URI, what the caller has read already.
     pub supplied: HashMap<String, Supplied>,
     /// Records the kinds that the query looks at. See [`Touched`].
@@ -93,6 +98,7 @@ impl std::fmt::Debug for QueryOptions {
             .field("ucs_cert_reader", &self.ucs_cert_reader.is_some())
             .field("files_reader", &self.files_reader.is_some())
             .field("merge", &self.merge)
+            .field("show_secrets", &self.show_secrets)
             .field("supplied", &self.supplied.keys())
             .field("touched", &self.touched)
             .finish()
@@ -162,6 +168,7 @@ fn build_root(uri: &str, source: &str, opts: &QueryOptions) -> std::rc::Rc<Root>
     if let Some(root) = Rc::get_mut(&mut root) {
         root.touched.clone_from(&opts.touched);
         root.partition_given = partition_given;
+        root.show_secrets = opts.show_secrets;
         root.supplied = match opts.supplied.get(uri) {
             // After an edit the archive is not the source any more.
             Some(Supplied::Archive(set)) if set.text() != source => None,
@@ -181,7 +188,15 @@ fn apply_edits(
     if plan.uris().any(device) {
         return Err(QueryError::edit("a query cannot change a device"));
     }
-    apply(plan, sources)
+    let applied = apply(plan, sources)?;
+    let hidden = |text: &str| text.matches(HIDDEN).count();
+    let is_lost = |one: &AppliedSource| hidden(&one.new_source) > hidden(&one.original);
+    if !opts.show_secrets && applied.values().any(is_lost) {
+        return Err(QueryError::edit(
+            "the edit writes <REDACTED> in place of a secret, use --show-secrets",
+        ));
+    }
+    Ok(applied)
 }
 
 /// Parse every structured side-input into a JSON-backed [`Root`] keyed by
@@ -255,6 +270,103 @@ fn build_named_roots(
         bindings.insert(name.clone(), std::rc::Rc::clone(root));
     }
     bindings
+}
+
+/// A read-only session over fixed configuration sources and device observations.
+/// The sources keep their parsed objects and reference graphs between queries.
+/// Start a new session to use a fresh device observation or changed source text.
+pub struct ReadOnlySession {
+    roots: Vec<Rc<Root>>,
+    named_roots: HashMap<String, Rc<Root>>,
+    options: QueryOptions,
+}
+
+impl ReadOnlySession {
+    /// Prepare sources and name bindings using the same options as [`run_query`].
+    ///
+    /// # Errors
+    /// Returns an error for an invalid side input or duplicate identities in a
+    /// merged namespace.
+    pub fn new(sources: &[(String, String)], options: QueryOptions) -> Result<Self, QueryError> {
+        let side_roots = build_side_roots(&options.side_inputs)?;
+        let roots: Vec<_> = sources
+            .iter()
+            .map(|(uri, text)| build_root(uri, text, &options))
+            .collect();
+        if options.merge {
+            detect_collisions(&roots)?;
+            crate::eval::MergedView::install(&roots);
+        }
+        let named_roots = build_named_roots(sources, &side_roots, &roots, &options);
+        Ok(Self {
+            roots,
+            named_roots,
+            options,
+        })
+    }
+
+    /// Query one pinned SDK view without rebuilding its graph or expanding its scope.
+    ///
+    /// Pass the view from the SDK snapshot used for inventory and link inspection.
+    /// The session shares that observation across queries. Device-backed fields
+    /// retain the existing F5Q projection and secret handling.
+    #[must_use]
+    pub fn from_view(uri: impl Into<String>, view: &View) -> Self {
+        let uri = uri.into();
+        let sources = [(uri.clone(), String::new())];
+        let options = QueryOptions {
+            supplied: HashMap::from([(uri.clone(), Supplied::Device(vec![view.clone()]))]),
+            ..QueryOptions::default()
+        };
+        let root = build_root(&uri, "", &options);
+        *root.object_graph.borrow_mut() = Some(Rc::new(ObjectGraph::pinned(view)));
+        let roots = vec![root];
+        let named_roots = build_named_roots(&sources, &HashMap::new(), &roots, &options);
+        Self {
+            roots,
+            named_roots,
+            options,
+        }
+    }
+
+    /// Evaluate an expression against the session's sources in input order.
+    ///
+    /// # Errors
+    /// Returns an error if parsing or evaluation fails, or if the expression
+    /// queues a configuration edit.
+    pub fn query(&self, query: &str) -> Result<Vec<(String, Vec<Value>)>, QueryError> {
+        let program = crate::parse_query(query)?;
+        let evaluate = |stmt, roots: &[Rc<Root>], values: &mut Vec<Value>| {
+            let edits =
+                eval_merge_statement(stmt, roots, &self.named_roots, &self.options, values)?;
+            if edits.has_edits() {
+                return Err(QueryError::edit(
+                    "a read-only query session cannot change its sources",
+                ));
+            }
+            Ok(())
+        };
+        if self.options.merge {
+            let Some(first) = self.roots.first() else {
+                return Ok(Vec::new());
+            };
+            let mut values = Vec::new();
+            for stmt in &program.statements {
+                evaluate(stmt, &self.roots, &mut values)?;
+            }
+            return Ok(vec![(first.uri.clone(), values)]);
+        }
+        self.roots
+            .iter()
+            .map(|root| {
+                let mut values = Vec::new();
+                for stmt in &program.statements {
+                    evaluate(stmt, std::slice::from_ref(root), &mut values)?;
+                }
+                Ok((root.uri.clone(), values))
+            })
+            .collect()
+    }
 }
 
 /// Parse *query* and run it against each `(uri, source)` in *sources*.
@@ -702,6 +814,137 @@ fn emit_merge_edits(
                 rename_reports: renames,
                 field_edits,
             },
+        ));
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn sdk_snapshot_keeps_its_view_and_resolves_exact_relationship_seeds() {
+        use bigip_object::{FieldState, Kind, ObjectRef, Observation, Provenance, Reason};
+        use std::time::{Duration, SystemTime};
+
+        let authority = "east-a";
+        let pool = ObjectRef::new("ltm/pool", "/Tenant/Apps/backend");
+        let monitor = ObjectRef::new("ltm/monitor/http", "/Tenant/Apps/backend");
+        let front = ObjectRef::new("ltm/virtual", "/Tenant/Apps/backend");
+        let pending = ObjectRef::new("ltm/virtual", "/Tenant/Apps/pending");
+        let observation = |key, generation| {
+            Observation::present(
+                authority,
+                key,
+                Provenance {
+                    source: "rest".into(),
+                    revision: Some(generation),
+                    complete: false,
+                },
+            )
+        };
+        let mut listener = observation(front.clone(), 7);
+        listener.fields.insert(
+            "default-pool".into(),
+            FieldState::explicit("/Tenant/Apps/backend"),
+        );
+        let mut unresolved = observation(pending.clone(), 9);
+        unresolved.fields.insert(
+            "default-pool".into(),
+            FieldState::explicit("/Tenant/Apps/missing"),
+        );
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(42);
+        let view = bigip_adaptor::observed(
+            authority,
+            vec![
+                observation(pool.clone(), 42),
+                observation(monitor, 10),
+                listener,
+                unresolved,
+            ],
+        )
+        .unwrap()
+        .with_read_at(time);
+
+        let session = ReadOnlySession::from_view("edge", &view);
+        let graph = session.roots[0].graph();
+        assert_eq!(graph.view().authority(), authority);
+        assert_eq!(graph.view().read_at(), Some(time));
+        assert!(!graph.view().is_complete(&Kind::new("ltm/pool")));
+        assert!(std::ptr::eq(
+            graph.view().observation(&pool).unwrap(),
+            view.observation(&pool).unwrap(),
+        ));
+        assert_eq!(
+            graph
+                .view()
+                .get(&front)
+                .unwrap()
+                .link("default-pool")
+                .unwrap()
+                .reference(),
+            &pool
+        );
+        assert_eq!(
+            graph
+                .view()
+                .get(&pending)
+                .unwrap()
+                .link("default-pool")
+                .unwrap_err()
+                .reason,
+            Reason::NotLoaded
+        );
+
+        let rendered = |query| {
+            let results = session.query(query).unwrap();
+            crate::output::render(&results[0].1, "raw").unwrap()
+        };
+        assert_eq!(
+            rendered(r#".ltm.virtual["/Tenant/Apps/backend"] | refs(.)"#).trim(),
+            "/Tenant/Apps/backend"
+        );
+        assert_eq!(
+            rendered(r#".ltm.pool["/Tenant/Apps/backend"] | referenced_by(.)"#).trim(),
+            "/Tenant/Apps/backend"
+        );
+        assert_eq!(
+            rendered(r#".ltm.virtual["/Tenant/Apps/pending"] | refs(.) | length"#).trim(),
+            "0"
+        );
+        assert_eq!(
+            rendered(".ltm.monitor[] | referenced_by(.) | length").trim(),
+            "0"
+        );
+        assert!(
+            session
+                .query(r#".ltm.pool[] | .description = "changed""#)
+                .is_err()
+        );
+        assert!(Rc::ptr_eq(&graph, &session.roots[0].graph()));
+    }
+
+    #[test]
+    fn sessions_share_parsed_sources_and_do_not_apply_edits() {
+        let sources = vec![(
+            "checkout.conf".to_owned(),
+            "ltm pool /Common/checkout {\n description original\n}\n".to_owned(),
+        )];
+        let session = ReadOnlySession::new(&sources, QueryOptions::default()).unwrap();
+        let graph = session.roots[0].graph();
+        let before = session.query(".ltm.pool[].description").unwrap();
+        assert!(matches!(before[0].1.as_slice(), [Value::Str(value)] if value == "original"));
+        assert!(
+            session
+                .query(".ltm.pool[] | .description = \"changed\"")
+                .is_err()
+        );
+        let after = session.query("$checkout.ltm.pool[].description").unwrap();
+        assert!(matches!(after[0].1.as_slice(), [Value::Str(value)] if value == "original"));
+        assert!(Rc::ptr_eq(&graph, &session.roots[0].graph()));
+        assert!(Rc::ptr_eq(
+            &session.roots[0],
+            &session.named_roots["checkout"]
         ));
     }
 }

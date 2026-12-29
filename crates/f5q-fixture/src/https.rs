@@ -13,7 +13,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{Value, json};
 
-use super::{PASSWORD, USER, shell};
+use crate::{PASSWORD, USER, shell};
 
 pub struct Endpoint {
     pub port: u16,
@@ -23,16 +23,17 @@ pub struct Endpoint {
 impl Endpoint {
     /// Serve until the test process ends.
     pub fn start(objects: &str) -> Self {
-        let certificate =
-            CertificateDer::from_pem_slice(include_bytes!("../fixtures/sources/loopback.crt"))
-                .unwrap();
-        let key = PrivateKeyDer::from_pem_slice(include_bytes!("../fixtures/sources/loopback.key"))
-            .unwrap();
+        let certificate = CertificateDer::from_pem_slice(include_bytes!("loopback.crt")).unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!("loopback.key")).unwrap();
         let config = Arc::new(
-            ServerConfig::builder()
-                .with_no_client_auth()
-                .with_single_cert(vec![certificate], key)
-                .unwrap(),
+            ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate], key)
+            .unwrap(),
         );
         let collections: Arc<Value> = Arc::new(serde_json::from_str(objects).unwrap());
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -117,6 +118,10 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
     let Some(path) = request.strip_prefix("GET /mgmt/tm/") else {
         return failure(400, "Fixture: not a request that it answers.");
     };
+    // An object of the fixture is the whole reply to the request with its query.
+    if collections[path].is_object() {
+        return (200, collections[path].clone());
+    }
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let expand = query.contains("expandSubcollections=true");
     if let Some(items) = collections[path].as_array() {
@@ -129,7 +134,12 @@ fn answer(request: &str, body: &[u8], collections: &Value) -> (u16, Value) {
         );
     }
     if let Some(message) = collections[path].as_str() {
-        return failure(400, message);
+        let code = if message.contains(" not registered") {
+            404
+        } else {
+            400
+        };
+        return failure(code, message);
     }
     if path == "sys/dns" {
         let reply = json!({ "kind": "tm:sys:dns:dnsstate", "nameServers": ["192.0.2.53"] });

@@ -15,11 +15,11 @@
 
 use std::path::{Path, PathBuf};
 
-use bigip_conf::input::read_path;
 use bigip_conf::redact::{
     DEFAULT_TARGET_CIDRS_V4, DEFAULT_TARGET_CIDRS_V6, RedactOptions, RedactionMap, redact_secrets,
 };
 
+use super::answer::read_one;
 use crate::cli::FormatArgs;
 
 /// Partition CIDRs into v4 and v6 pools (defaults if none supplied).
@@ -80,9 +80,9 @@ pub fn run_redact(
     source_cidr: &[String],
     format: &FormatArgs,
     output: Option<&Path>,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let (_uri, source) = match read_path(path, true, &opts) {
+    let (_uri, source) = match read_one(path, sources) {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("error: {e}");
@@ -160,5 +160,13 @@ pub fn run_redact(
         "redacted: {} secret(s), {} PEM block(s), {} IP(s) remapped{}",
         report.redactions_count, report.pem_blocks_replaced, report.ips_remapped, map_suffix
     );
+    if !report.places_to_check.is_empty() {
+        eprintln!(
+            "Look at these objects before you share the output. They can hold a secret without a name:"
+        );
+        for place in &report.places_to_check {
+            eprintln!("  {place}");
+        }
+    }
     Ok(0)
 }

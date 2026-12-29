@@ -1727,6 +1727,7 @@ pub fn run_explain_flow(
     max_event_lines: usize,
     json: bool,
     output: Option<&Path>,
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
     if !pcap.is_file() {
         anyhow::bail!("not a file: {}", pcap.display());
@@ -1737,16 +1738,17 @@ pub fn run_explain_flow(
     let keylog_path = keylog.map_or_default(|p| p.to_string_lossy().into_owned());
     let tshark_filter = tshark_filter.unwrap_or("");
 
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let path_strs: Vec<String> = paths
+    let paths: Vec<String> = paths
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let configs: Vec<BigipConfig> = bigip_conf::input::load_paths(&path_strs, &opts)
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .into_iter()
-        .map(|loaded| loaded.config)
-        .collect();
+    let all = f5q_source::configuration::configurations(&paths, &sources.to_options())
+        .map_err(anyhow::Error::msg)?;
+    for (uri, why) in &all.faults {
+        eprintln!("warning: {uri} is not in the answer: {why}");
+    }
+    let loaded = all.found.into_iter().flat_map(|one| one.loaded);
+    let configs: Vec<BigipConfig> = loaded.map(|one| one.config).collect();
 
     let pcap_bytes = std::fs::read(pcap)?;
     let report = compute_explain_flow(

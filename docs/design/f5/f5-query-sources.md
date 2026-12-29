@@ -63,12 +63,17 @@ An empty value does not tell why it is empty, so `field_state(., "monitor")` doe
 ## Devices
 
 ```sh
-export F5_PASSWORD
+# Type the password. The command line does not show it.
+read -rs F5_PASSWORD && export F5_PASSWORD
+
+# Read the virtual servers and the pools over iControl REST.
 f5 query '.ltm.virtual[] | tsv(.name, .pool.name)' rest://admin@bigip.example
+
+# Read the pool members with tmsh, over SSH.
 f5 query '.ltm.pool[] | .members[].name' tmsh://admin@bigip.example:22
 ```
 
-`F5_USER` and `F5_PASSWORD` work as they do for `fetch`. An address with a password is refused, because other users of the computer can see the command line. REST checks the certificate of the device unless `--insecure` is given. `fetch`, `pull` and `profile` do not check it by default. The SSH user must be able to run `tmsh`.
+[How the F5 tools name and open their sources](f5-sources.md) describes estates and credentials. `F5_USER` and `F5_PASSWORD` work as they do for `fetch`. An address with a password is refused, because other users of the computer can see the command line. REST checks the certificate of the device unless `--insecure` is given. `fetch`, `pull` and `profile` do not check it by default. The SSH user must be able to run `tmsh`.
 
 - **Kinds.** F5Q reads only the kinds that the query looks at. `refs`, `referenced_by` and the other graph functions need every projected kind. For such queries use `fetch --transport ssh` and query the file.
 - **Edits.** A device is read-only. An assignment or `--in-place` ends with exit 2 before a change is sent.
@@ -94,7 +99,7 @@ A kind without a name, such as `sys dns`, has one object with an empty name.
 F5Q separates two cases and names every kind of each in a warning:
 
 - **The device does not have the kind**, because of its version or its modules. REST answers 404, or 400 with `Found unexpected URI` or `must be licensed/provisioned`. tmsh does not know the word: `"mssql" unexpected argument`. The answer is complete, with exit 0, also with `--strict`.
-- **The kind was not read**, for example because of a server error or the role of the user. If the query names the kind, it ends with exit 2. If a walk of the links can end there, as for `refs(.)` or `.ltm.rule[].refs`, or if it is one member of a family such as `ltm persistence`, the query gives what it has. The warning then says that objects or links can be missing. With `--strict`, such a query ends with exit 2.
+- **The kind was not read**, for example because of a server error, a REST service that still starts, or the role of the user. If the query names the kind, it ends with exit 2. If a walk of the links can end there, as for `refs(.)` or `.ltm.rule[].refs`, or if it is one member of a family such as `ltm persistence`, the query gives what it has. The warning then says that objects or links can be missing. With `--strict`, such a query ends with exit 2.
 
 A device also gives `unexpected argument` for a kind that the role of the user cannot see. F5Q then reads the role. For an administrator of all partitions, the device does not have the kind. For any other user, and for one that a remote server authenticates, the kind counts as not read.
 

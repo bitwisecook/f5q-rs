@@ -19,6 +19,8 @@ use bigip_conf_tree::parser::header::{ObjectTypeIndex, parse_generic_header};
 use bigip_conf_tree::parser::helpers::scan_blocks;
 use bigip_object::{Kind, ObjectRef, View};
 
+use bigip_conf::hide::hide_in_block;
+
 use crate::facts::{Facts, Reader, observation};
 use crate::projection::projected;
 use crate::view::{defines, repeated_headers};
@@ -196,6 +198,14 @@ impl Objects {
         }
     }
 
+    pub(crate) fn show_secrets(mut self, show: bool) -> Self {
+        let readers = self.views.iter_mut().map(|(_, reader)| reader);
+        for reader in readers.chain([&mut self.plain]) {
+            reader.show_secrets = show;
+        }
+        self
+    }
+
     /// The fields of an object. `source` is the text of the query source.
     pub(crate) fn facts<'v>(&'v self, found: &'v Found, source: &'v str) -> Facts<'v> {
         let stanza = found
@@ -211,7 +221,12 @@ impl Objects {
         };
         viewed.unwrap_or_else(|| {
             let body = stanza.find('{').map_or("", |open| &stanza[open..]);
-            self.plain.block(&found.name, body)
+            if self.plain.show_secrets {
+                self.plain.block(&found.name, body)
+            } else {
+                let body = hide_in_block(found.kind, body);
+                self.plain.block(&found.name, &body)
+            }
         })
     }
 

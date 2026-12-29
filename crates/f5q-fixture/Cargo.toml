@@ -1,0 +1,26 @@
+# Copyright (C) 2026 James Deucker (bitwisecook) <https://github.com/bitwisecook>
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "f5q-fixture"
+publish.workspace = true
+description = "Loopback BIG-IP devices with one checkout application, for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+base64 = "0.23"
+flate2 = "1"
+russh = "0.66.1"
+russh-sftp = "4"
+rustls = "0.23"
+serde_json = { version = "1", features = ["preserve_order"] }
+tar = "0.4"
+tokio = { version = "1", features = ["rt", "net"] }
+
+[lints]
+workspace = true

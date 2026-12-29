@@ -58,6 +58,7 @@ pub fn run_fetch(args: &FetchArgs) -> u8 {
     };
     let creds = match resolve_credentials(&ResolveOptions {
         host: args.host,
+        name: None,
         user: args.user,
         password: args.password,
         port: args.port,

@@ -480,8 +480,17 @@ pub(crate) fn x509_from_config(cert: &Value) -> Result<Value, QueryError> {
     let fingerprint = fingerprint.replace(':', "").to_uppercase();
 
     let serial_raw = get("serial_number");
-    let serial_hex = if serial_raw.is_empty() {
-        String::new()
+    // The shared model already normalises file-certificate serials to hex.
+    let model_serial =
+        matches!(cert, Value::ObjectRef(object) if object.kind == "sys file ssl-cert");
+    let serial_hex = if model_serial && !serial_raw.is_empty() {
+        let significant = serial_raw.trim_start_matches('0');
+        if significant.is_empty() {
+            "0"
+        } else {
+            significant
+        }
+        .to_owned()
     } else if let Ok(n) = serial_raw.parse::<u128>() {
         format!("{n:X}")
     } else {

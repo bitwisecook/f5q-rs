@@ -59,6 +59,7 @@ pub(crate) fn run(
     }
     let credentials = resolve_credentials(&ResolveOptions {
         host: connection.host.as_deref(),
+        name: None,
         user: connection.user.as_deref(),
         password: None,
         port: connection.port,

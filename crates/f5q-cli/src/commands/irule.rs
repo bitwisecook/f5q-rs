@@ -35,6 +35,8 @@ use tcl_dialect::DialectProfile;
 use tcl_ide_format::formatting::{FormatterConfig, IndentStyle, formatting_with};
 use tcl_ide_format::minify::{MinifyOptions, MinifyTier};
 
+use super::answer::read_all;
+use crate::cli::SourceArgs;
 use crate::cli::{
     IruleColourArgs, IruleCommand, IruleFormatterArgs, IruleInputArgs, IruleLintArgs,
 };
@@ -148,6 +150,7 @@ fn load_irule_inputs(
     paths: &[String],
     inline_sources: &[String],
     extensions: &[String],
+    remote: &SourceArgs,
 ) -> Result<LoadedIrules, String> {
     let mut inputs: Vec<IruleInput> = Vec::new();
     let mut configs: Vec<(String, BigipConfig)> = Vec::new();
@@ -171,6 +174,16 @@ fn load_irule_inputs(
         sources.push((origin, source_text.clone()));
     }
 
+    let (devices, paths): (Vec<_>, Vec<_>) =
+        paths.iter().partition(|path| f5q_source::is_remote(path));
+    for input in devices {
+        for (origin, text) in read_all(input, remote)? {
+            let cfg = parse_bigip_conf(&text, "Common");
+            inputs.extend(rule_inputs(&cfg, &origin, &origin));
+            configs.push((origin.clone(), cfg));
+            sources.push((origin, text));
+        }
+    }
     let opts = bigip_conf::input::PassphraseOptions::default();
     for path_str in paths {
         let suffix = if path_str == "-" {
@@ -205,7 +218,6 @@ fn load_irule_inputs(
 
         // bigip.conf / SCF / unknown / stdin text — sniff for LTM and GTM rules.
         let cfg = parse_bigip_conf(&text, "Common");
-        let rules = collect_rules(&cfg);
         if cfg.objects.is_empty()
             && cfg
                 .generic_objects
@@ -225,14 +237,7 @@ fn load_irule_inputs(
             configs.push((origin.clone(), synth));
             sources.push((origin, text));
         } else {
-            for (rule_path, src) in rules {
-                inputs.push(IruleInput {
-                    label: format!("{label}::{rule_path}"),
-                    source: src,
-                    origin: origin.clone(),
-                    rule_full_path: Some(rule_path),
-                });
-            }
+            inputs.extend(rule_inputs(&cfg, &label, &origin));
             configs.push((origin.clone(), cfg));
             sources.push((origin, text));
         }
@@ -243,6 +248,19 @@ fn load_irule_inputs(
         configs,
         sources,
     })
+}
+
+/// The rules of a configuration, each with the label of its input.
+fn rule_inputs(cfg: &BigipConfig, label: &str, origin: &str) -> Vec<IruleInput> {
+    let rules = collect_rules(cfg).into_iter();
+    rules
+        .map(|(path, source)| IruleInput {
+            label: format!("{label}::{path}"),
+            source,
+            origin: origin.to_owned(),
+            rule_full_path: Some(path),
+        })
+        .collect()
 }
 
 /// Collect `(full_path, source)` for every LTM and GTM rule in a parsed config, in
@@ -261,19 +279,20 @@ fn collect_rules(cfg: &bigip_conf::parser::BigipConfig) -> Vec<(String, String)>
 /// Resolve iRule inputs with CLI error handling: prints the error and returns
 /// the exit code on failure.
 fn resolve_irule_inputs(input: &IruleInputArgs) -> Result<LoadedIrules, u8> {
-    resolve_irule_paths(&input.paths, &input.source, &[])
+    resolve_irule_paths(&input.paths, &input.source, &[], &input.remote)
 }
 
 fn resolve_irule_paths(
     paths: &[String],
     source: &[String],
     extensions: &[String],
+    remote: &SourceArgs,
 ) -> Result<LoadedIrules, u8> {
     if paths.is_empty() && source.is_empty() {
         eprintln!("error: no input provided; pass files, --source, or `-` for stdin");
         return Err(2);
     }
-    match load_irule_inputs(paths, source, extensions) {
+    match load_irule_inputs(paths, source, extensions, remote) {
         Ok(loaded) => Ok(loaded),
         Err(msg) => {
             eprintln!("error: {msg}");
@@ -441,7 +460,11 @@ fn write_text(output: &str, text: &str) -> Result<(), String> {
 pub fn run_irule(action: &IruleCommand) -> anyhow::Result<u8> {
     let rc = match action {
         IruleCommand::EventOrder { input, json } => run_event_order(input, *json),
-        IruleCommand::Extract { paths, output } => run_extract(paths, output),
+        IruleCommand::Extract {
+            paths,
+            output,
+            remote,
+        } => run_extract(paths, output, remote),
         IruleCommand::Format {
             input,
             colour,
@@ -730,7 +753,7 @@ fn run_irule_lint(input: &IruleInputArgs, args: &IruleLintArgs) -> Result<u8, u8
         eprintln!("error: {message}");
         2u8
     })?;
-    let loaded = resolve_irule_paths(&paths, &input.source, &args.extensions)?;
+    let loaded = resolve_irule_paths(&paths, &input.source, &args.extensions, &input.remote)?;
     let format = args
         .format
         .as_deref()
@@ -1397,7 +1420,7 @@ fn push_str_array(out: &mut String, items: &[String], indent: usize) {
 
 // extract
 
-fn run_extract(paths: &[String], output: &Path) -> Result<u8, u8> {
+fn run_extract(paths: &[String], output: &Path, remote: &SourceArgs) -> Result<u8, u8> {
     if paths.is_empty() {
         eprintln!("error: no input provided; pass bigip.conf / SCF / UCS files");
         return Err(2);
@@ -1419,18 +1442,19 @@ fn run_extract(paths: &[String], output: &Path) -> Result<u8, u8> {
         return Err(2);
     }
 
-    let opts = bigip_conf::input::PassphraseOptions::default();
     let mut all_rules: Vec<Vec<(String, String)>> = Vec::new();
     for p in paths {
-        let (_origin, text) = match read_path(p, false, &opts) {
+        let read = match read_all(p, remote) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("error: {e}");
                 return Err(2);
             }
         };
-        let cfg = parse_bigip_conf(&text, "Common");
-        all_rules.push(collect_rules(&cfg));
+        for (_origin, text) in read {
+            let cfg = parse_bigip_conf(&text, "Common");
+            all_rules.push(collect_rules(&cfg));
+        }
     }
 
     if let Err(e) = std::fs::create_dir_all(output) {

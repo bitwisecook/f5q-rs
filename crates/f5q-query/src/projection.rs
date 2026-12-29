@@ -40,6 +40,8 @@ use indexmap::IndexMap;
 
 use crate::errors::QueryError;
 use crate::eval::Root;
+use bigip_conf::hide::hide_secrets;
+
 use crate::facts::{Content, Fact, Facts, FieldStatus};
 use crate::objects::{Found, Objects, Provenance};
 use crate::value::{FieldSlot, ObjectRef, PathRef, Value};
@@ -1380,7 +1382,16 @@ fn spelled<T: ToString>(facts: &Facts<'_>, name: &str, parse: impl Fn(&str) -> O
     (Value::Str(shared.unwrap_or(text)), status)
 }
 
+/// Whether the source says that the object has no monitor. BIG-IP also writes this
+/// as a name in `/Common`.
+fn no_monitor(facts: &Facts<'_>) -> bool {
+    matches!(&*text(facts, "monitor").0, "none" | "/Common/none")
+}
+
 fn monitor(facts: &Facts<'_>) -> Cell {
+    if no_monitor(facts) {
+        return (string(""), FieldStatus::Unset);
+    }
     spelled(facts, "monitor", MonitorExpression::try_parse)
 }
 
@@ -1503,6 +1514,9 @@ fn pool_members(facts: &Facts<'_>) -> Cell {
 }
 
 fn member_monitor(member: &Facts<'_>) -> Cell {
+    if no_monitor(member) {
+        return (string(""), FieldStatus::Unset);
+    }
     match text(member, "monitor") {
         (text, status) if text.is_empty() => (Value::Str(text), status),
         (text, status) => (path_ref(&text, "ltm monitor"), status),
@@ -2102,6 +2116,12 @@ fn build_object_ref(found: &Found, root: &Rc<Root>) -> Value {
     let stanza_slot = found
         .stanza
         .and_then(|(start, end)| slot(root, scan_back_to_line_start(&root.source, start), end));
+    let stanza_slot = stanza_slot.map(|mut slot| {
+        if !root.show_secrets {
+            slot.raw_text = hide_secrets(&slot.raw_text).0;
+        }
+        slot
+    });
     let mut field_slots = IndexMap::new();
     let mut member_slots = Vec::new().into_iter();
     // The slots are in the text after the header. A stanza with no closing

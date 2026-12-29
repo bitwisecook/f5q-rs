@@ -22,11 +22,19 @@ use crate::cli::FormatArgs;
 const DEFAULT_PARTITION: &str = "_no_partition";
 
 /// `f5 split` — write one `.conf` per partition under `output`.
-pub fn run_split(input: &Path, output: &Path, format: &FormatArgs) -> anyhow::Result<u8> {
-    let bytes =
-        std::fs::read(input).with_context(|| format!("failed to read {}", input.display()))?;
-    let source = String::from_utf8(bytes)
-        .with_context(|| format!("invalid UTF-8 in {}", input.display()))?;
+pub fn run_split(
+    input: &Path,
+    output: &Path,
+    format: &FormatArgs,
+    sources: &crate::cli::SourceArgs,
+) -> anyhow::Result<u8> {
+    let source = if f5q_source::is_remote(&input.to_string_lossy()) {
+        super::answer::read_one_path(input, sources)?
+    } else {
+        let bytes =
+            std::fs::read(input).with_context(|| format!("failed to read {}", input.display()))?;
+        String::from_utf8(bytes).with_context(|| format!("invalid UTF-8 in {}", input.display()))?
+    };
 
     std::fs::create_dir_all(output)
         .with_context(|| format!("failed to create {}", output.display()))?;

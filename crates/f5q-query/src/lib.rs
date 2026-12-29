@@ -56,6 +56,7 @@ pub mod renderers;
 pub mod rewrite;
 pub mod runner;
 pub mod special;
+pub mod supplied;
 pub mod value;
 pub mod view;
 
@@ -71,5 +72,5 @@ pub use inputs::InputSpec;
 pub use lexer::{Token, TokenKind, tokenise};
 pub use parser::parse_query;
 pub use rewrite::{RenameReport, rename_object};
-pub use runner::{QueryOptions, QueryResult, SideInput, run_query};
+pub use runner::{QueryOptions, QueryResult, ReadOnlySession, SideInput, run_query};
 pub use value::{ObjectRef, PathRef, Value};

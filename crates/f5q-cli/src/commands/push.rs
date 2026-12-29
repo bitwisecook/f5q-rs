@@ -73,6 +73,7 @@ pub fn run_push(args: &PushArgs) -> u8 {
 
     if let Err(e) = resolve_credentials(&ResolveOptions {
         host: args.host,
+        name: None,
         user: args.user,
         password: args.password,
         port: args.port,

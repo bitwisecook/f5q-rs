@@ -6,6 +6,8 @@
 //! The handlers here need only file I/O plus the `bigip-conf` parser.
 
 #[cfg(feature = "cli")]
+mod answer;
+#[cfg(feature = "cli")]
 pub mod application_plan;
 #[cfg(feature = "cli")]
 pub mod cleanup;
@@ -32,11 +34,7 @@ pub mod graph;
 #[cfg(feature = "cli")]
 pub mod grep;
 #[cfg(feature = "cli")]
-mod input;
-#[cfg(feature = "cli")]
 pub mod irule;
-#[cfg(feature = "cli")]
-pub(crate) mod live;
 #[cfg(feature = "cli")]
 pub mod merge;
 #[cfg(feature = "cli")]

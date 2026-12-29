@@ -10,10 +10,11 @@
 
 use std::path::Path;
 
-use bigip_conf::input::read_path;
 use bigip_conf::parser::parse_bigip_conf;
 use bigip_conf::tmsh_emit::{DEFAULT_ORDER, emit_tmsh};
 use tcl_cli_support::OutputTarget;
+
+use super::answer::read_one;
 
 /// `f5 tmsh <path>` — render an SCF as a tmsh create/modify script.
 pub fn run_tmsh(
@@ -21,9 +22,10 @@ pub fn run_tmsh(
     output: Option<&Path>,
     modify: bool,
     include: &[String],
+    sources: &crate::cli::SourceArgs,
 ) -> anyhow::Result<u8> {
-    let opts = crate::cli::PassphraseArgs::default().to_options();
-    let (_uri, source) = match read_path(path, false, &opts) {
+    let path_str = path.to_string_lossy();
+    let (_uri, source) = match read_one(&path_str, sources) {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("error: {e}");

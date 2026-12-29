@@ -3,8 +3,8 @@
 
 //! Views of a device that gives the same reply to each request.
 
-use bigip_control::blocking::{Adaptor, Drivers, Providers};
-use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
+use bigip_control::blocking::{Adaptor, Driver, Providers};
+use bigip_control::driver::{archive::ArchiveDriver, rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::{
     Connection, HttpExchange, HttpReply, HttpRequest, TmshCarrier, TmshReply, TmshRequest,
 };
@@ -34,14 +34,14 @@ impl TmshCarrier for Always {
     }
 }
 
-fn load(drivers: Drivers, kind: &str) -> View {
+fn load(drivers: Driver, kind: &str) -> View {
     let adaptor = Adaptor::open([("d", drivers)], Providers::in_memory()).unwrap();
     let device = adaptor.device("d").unwrap();
     device.load(&Call::new(), Read::kind(kind)).unwrap()
 }
 
 /// The view of one item of a REST collection.
-pub(in crate::commands) fn rest(kind: &str, item: &serde_json::Value) -> View {
+pub fn rest(kind: &str, item: &serde_json::Value) -> View {
     let words = kind.replace(' ', ":");
     let last = kind.rsplit(' ').next().unwrap();
     let page = json!({ "kind": format!("tm:{words}:{last}collectionstate"), "items": [item] });
@@ -50,7 +50,7 @@ pub(in crate::commands) fn rest(kind: &str, item: &serde_json::Value) -> View {
 }
 
 /// The view of a REST object without a name, such as `sys dns`.
-pub(in crate::commands) fn rest_setting(kind: &str, mut fields: serde_json::Value) -> View {
+pub fn rest_setting(kind: &str, mut fields: serde_json::Value) -> View {
     let words = kind.replace(' ', ":");
     let last = kind.rsplit(' ').next().unwrap();
     fields["kind"] = json!(format!("tm:{words}:{last}state"));
@@ -59,7 +59,13 @@ pub(in crate::commands) fn rest_setting(kind: &str, mut fields: serde_json::Valu
 }
 
 /// The view of what `tmsh list` writes.
-pub(in crate::commands) fn tmsh(kind: &str, text: &str) -> View {
+pub fn tmsh(kind: &str, text: &str) -> View {
     let driver = TmshDriver::new(Connection::tmsh(Always(text.to_owned())));
+    load(driver.into(), kind)
+}
+
+/// The view of a saved configuration.
+pub fn archive(text: &str, kind: &str) -> View {
+    let driver = ArchiveDriver::new(Connection::bytes("saved.conf", text.as_bytes().to_vec()));
     load(driver.into(), kind)
 }
