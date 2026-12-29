@@ -284,3 +284,33 @@ fn the_rules_of_each_device_can_be_extracted_and_checked() {
     let run = estate.run(&["convert", "scf2as3", "estate:shops.tcl#lb-b"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
+
+/// The blocks of an HTTP profile are one object in REST.
+#[test]
+fn the_blocks_of_an_http_profile_are_the_same_as_in_a_file() {
+    let mut device: Value = serde_json::from_str(CHECKOUT_REST).unwrap();
+    device["ltm/profile/http"] = serde_json::json!([{
+        "kind": "tm:ltm:profile:http:httpstate",
+        "name": "explicit", "partition": "Shop", "fullPath": "/Shop/explicit",
+        "defaultsFrom": "/Common/http-explicit",
+        "proxyType": "explicit",
+        "explicitProxy": {
+            "defaultConnectHandling": "deny",
+            "dnsResolver": "/Shop/resolver",
+            "dnsResolverReference": {
+                "link": "https://localhost/mgmt/tm/net/dns-resolver/~Shop~resolver?ver=21.1.0.4"
+            },
+            "ipv6": "no", "routeDomain": "/Common/0", "tunnelName": "/Common/http-tunnel",
+        },
+    }]);
+    let device = https::Endpoint::start(&device.to_string());
+    let input = format!("rest://{USER}@127.0.0.1:{}", device.port);
+    let estate = Estate::start("http", "");
+    let profile = "ltm profile http /Shop/explicit {\n    app-service none\n    \
+                   defaults-from /Common/http-explicit\n    explicit-proxy {\n        \
+                   dns-resolver /Shop/resolver\n    }\n    proxy-type explicit\n}\n";
+    let saved = std::fs::read_to_string(estate.directory.join("bigip.conf")).unwrap();
+    std::fs::write(estate.directory.join("http.conf"), saved + profile).unwrap();
+    let diff = estate.json(&["diff", "--json", "http.conf", &input]);
+    assert_eq!(diff["modified"], serde_json::json!([]), "{diff}");
+}

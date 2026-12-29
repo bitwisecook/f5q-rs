@@ -47,6 +47,9 @@ pub struct Settings {
     pub defaults: BTreeMap<String, String>,
     /// The lists that the SDK reads as names, without what is in an entry.
     pub names: BTreeSet<String>,
+    /// The blocks that the SDK reads as one text. It has them on one line, where
+    /// a setting has no clear end.
+    blocks: BTreeMap<String, String>,
     /// What the device sets itself, so it is in no comparison.
     device: BTreeSet<String>,
 }
@@ -56,8 +59,20 @@ impl Settings {
     /// settings, and what the entries of [`Self::names`] have.
     pub fn add_unread(&mut self, body: &str) {
         let first = |path: &str| path.split(' ').next().unwrap_or(path).to_owned();
+        let body = of_block(body).stated;
+        for (path, text) in std::mem::take(&mut self.blocks) {
+            let inside = format!("{path} ");
+            let is_inside = |one: &&String| **one == path || one.starts_with(&inside);
+            if !body.keys().any(|one| is_inside(&one)) {
+                add_text(&text, path, &mut self.stated);
+                continue;
+            }
+            let settings = body.iter().filter(|(one, _)| is_inside(one));
+            self.stated
+                .extend(settings.map(|(path, value)| (path.clone(), value.clone())));
+        }
         let read: BTreeSet<String> = self.stated.keys().map(|path| first(path)).collect();
-        for (path, value) in of_block(body).stated {
+        for (path, value) in body {
             let name = first(&path);
             let in_entry = self.names.contains(&name) && path.split(' ').count() > 2;
             if in_entry || !read.contains(&name) && !self.device.contains(&name) {
@@ -160,13 +175,21 @@ fn add_object(one: &Observation, start: &str, schema: &Schema, out: &mut Setting
                     if matches!(value, Value::List(_)) {
                         out.names.insert(path.clone());
                     }
-                    add_value(value, path, &mut out.stated);
+                    match value {
+                        Value::Text(text) if text.starts_with('{') => {
+                            out.blocks.insert(path, text.to_string());
+                        }
+                        value => add_value(value, path, &mut out.stated),
+                    }
                 }
                 // The device names the bundle in the partition of the profile.
                 Origin::Default { .. } if path == "citrix-client-bundle" => {}
                 Origin::Default { .. } => add_value(value, path, &mut out.defaults),
                 Origin::Inherited { .. } | Origin::Calculated => {}
             },
+            FieldState::Opaque(text) if text.starts_with('{') => {
+                out.blocks.insert(path, text.to_string());
+            }
             FieldState::Opaque(text) => add_text(text, path, &mut out.stated),
             FieldState::ExplicitNull => {
                 out.stated.insert(path, String::new());
