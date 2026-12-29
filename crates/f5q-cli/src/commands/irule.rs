@@ -1000,6 +1000,23 @@ fn config_bigip_version(source: &str) -> Option<&str> {
     })
 }
 
+/// The policy that turns off the codes given to `--disable`.
+fn invocation_policy(disabled: &[String]) -> tcl_ide_diagnostics::diagnostic_policy::Policy {
+    use tcl_ide_diagnostics::diagnostic_policy::{CodeDecision, Policy, PolicyLayer};
+
+    let mut policy = Policy::default();
+    policy.codes.extend(disabled.iter().filter_map(|code| {
+        Some((
+            code.parse().ok()?,
+            CodeDecision {
+                enabled: false,
+                layer: PolicyLayer::Invocation,
+            },
+        ))
+    }));
+    policy
+}
+
 fn irule_source_lint_findings(
     loaded: &LoadedIrules,
     args: &IruleLintArgs,
@@ -1010,24 +1027,13 @@ fn irule_source_lint_findings(
     use bigip_conf::lint::{Finding, LintCategory, SourceLocation};
     use tcl_cli_support::diagnostics::{IruleTarget, irule_source_report_for};
     use tcl_core_types::Severity;
-    use tcl_ide_diagnostics::diagnostic_policy::{
-        CodeDecision, Finding as SourceFinding, Outcome, Policy, PolicyLayer, Report,
-    };
+    use tcl_ide_diagnostics::diagnostic_policy::{Finding as SourceFinding, Outcome, Report};
 
     use crate::commands::validate::SuppressedFinding;
 
     let mut findings = Vec::new();
     let mut suppressed = Vec::new();
-    let mut policy = Policy::default();
-    policy.codes.extend(args.disable.iter().filter_map(|code| {
-        Some((
-            code.parse().ok()?,
-            CodeDecision {
-                enabled: false,
-                layer: PolicyLayer::Invocation,
-            },
-        ))
-    }));
+    let policy = invocation_policy(&args.disable);
     for (origin, source) in &loaded.sources {
         let lines = tcl_lexer::LineIndex::new_lsp(source);
         let version = config_bigip_version(source);
