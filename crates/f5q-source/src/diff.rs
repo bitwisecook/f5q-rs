@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bigip_conf::canonical::Canon;
 use bigip_conf::hide::{HIDDEN, SecretValue, hide_in_block, places_to_check, secrets_in_block};
-use bigip_conf::parser::parse_bigip_conf;
+use bigip_conf_tree::canonical::Canon;
+use bigip_conf_tree::parser::parse_bigip_conf;
 use f5q_query::supplied::is_supplied;
 use f5q_query::view::{TextSource, listed_partition, read_view};
 use serde::Serialize;
@@ -72,6 +72,8 @@ const DEFAULT_WORDS: &[(&str, &[&str])] = &[
         ],
     ),
     ("interfaces ", &["untagged"]),
+    // The SDK reads the interfaces of a VLAN as its members.
+    ("members ", &["untagged"]),
 ];
 
 /// What the `session` and `state` of a node or a member are without a decision
@@ -104,7 +106,7 @@ const NOT_GIVEN: &[(&str, &[&str])] = &[
         &["excluded-content-types"],
     ),
     ("cm device-group", &["hidden"]),
-    ("cm trust-domain", &["ca-devices", "guid"]),
+    ("cm trust-domain", &["guid"]),
     ("ltm profile client-ssl", &["inherit-ca-certkeychain"]),
 ];
 
@@ -654,7 +656,7 @@ impl Pair<'_> {
         if in_entry
             && [before, after]
                 .iter()
-                .all(|one| one.is_empty() || is_on(one))
+                .all(|one| matches!(*one, "" | "false") || is_on(one))
         {
             return true;
         }
@@ -860,6 +862,25 @@ mod tests {
     }
 
     #[test]
+    fn a_tagged_interface_is_not_the_same_as_an_untagged_one() {
+        let vlan = json!({ "name": "l", "partition": "Shop", "fullPath": "/Shop/l",
+            "interfacesReference": { "isSubcollection": true,
+                "items": [{ "name": "1.1", "fullPath": "1.1", "untagged": true }] } });
+        let device = full_text(&crate::canned::rest("net vlan", &vlan), |_| true).text;
+        let file = "net vlan /Shop/l {\n interfaces {\n 1.1 {\n tagged\n }\n }\n}\n";
+        for (text, same) in [(file, false), (&file.replace("tagged\n", ""), true)] {
+            let diff = compare(
+                Side { text, unread: None },
+                Side {
+                    text: &device,
+                    unread: Some(&[]),
+                },
+            );
+            assert_eq!(diff.is_empty(), same, "{diff:?}");
+        }
+    }
+
+    #[test]
     fn a_rest_reply_equals_its_own_file() {
         let all = traffic_objects().into_iter().chain(other_objects());
         for (kind, item, file) in all {
@@ -891,10 +912,7 @@ mod tests {
                         "ltm profile client-ssl cert-key-chain default key",
                     ],
                     "/Shop/own" => &["ltm profile client-ssl cert-key-chain default usage"],
-                    "/Shop/Root" => &[
-                        "cm trust-domain ca-devices /Common/a",
-                        "cm trust-domain guid",
-                    ],
+                    "/Shop/Root" => &["cm trust-domain guid"],
                     _ => &[],
                 };
                 assert_eq!(uncertain, expected);

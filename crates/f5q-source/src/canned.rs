@@ -3,7 +3,7 @@
 
 //! Views of a device that gives the same reply to each request.
 
-use bigip_control::blocking::{Adaptor, Drivers, Providers};
+use bigip_control::blocking::{Adaptor, Driver, Providers};
 use bigip_control::driver::{archive::ArchiveDriver, rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::{
     Connection, HttpExchange, HttpReply, HttpRequest, TmshCarrier, TmshReply, TmshRequest,
@@ -34,7 +34,7 @@ impl TmshCarrier for Always {
     }
 }
 
-fn load(drivers: Drivers, kind: &str) -> View {
+fn load(drivers: Driver, kind: &str) -> View {
     let adaptor = Adaptor::open([("d", drivers)], Providers::in_memory()).unwrap();
     let device = adaptor.device("d").unwrap();
     device.load(&Call::new(), Read::kind(kind)).unwrap()

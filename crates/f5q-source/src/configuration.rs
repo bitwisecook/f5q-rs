@@ -9,7 +9,7 @@
 //! objects.
 
 use bigip_conf::input::{LoadedConfig, load_paths};
-use bigip_conf::parser::parse_bigip_conf;
+use bigip_conf_tree::parser::parse_bigip_conf;
 
 use crate::{Named, Options, Source, is_remote, load_devices, open};
 

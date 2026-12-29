@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use bigip_adaptor::access::{Access, AccountRef, Partition};
 use bigip_conf::hide::hide_secrets;
-use bigip_control::blocking::{Adaptor, Device, Driver, Providers};
+use bigip_control::blocking::{Adaptor, Device, Driver, ListDriver, ListRule, Providers};
 use bigip_control::driver::{rest::RestDriver, tmsh::TmshDriver};
 use bigip_control::transport::Connection;
 use bigip_control::{Call, Class, Delivery, Problem, Read, View};
@@ -152,7 +152,7 @@ impl<'a> Address<'a> {
     }
 }
 
-type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool + Send>>;
+pub(crate) type Administrator = LazyCell<bool, Box<dyn FnOnce() -> bool + Send>>;
 
 /// One device, and the views of each kind that was read from it.
 #[derive(Debug)]
@@ -187,17 +187,20 @@ impl Live {
         address: &Address<'_>,
         options: &Options,
     ) -> Result<Self, String> {
-        let credentials = resolve_credentials(&ResolveOptions {
-            host: Some(address.host),
-            name: Some(name),
-            user: address.user,
-            password: None,
-            port: address.port,
-            ssh_port: address.ssh_port,
-            interactive: !options.no_prompt,
-        })?;
-        let (device, administrator) =
-            open_device(name, &address.carriers, &credentials, options.insecure)?;
+        let (driver, administrator) = prepare_device(name, address, options)?;
+        let adaptor = Adaptor::open([(name, driver)], Providers::in_memory())
+            .map_err(|error| error.problem().to_string())?;
+        Self::from_adaptor(name, &adaptor, administrator)
+    }
+
+    pub(crate) fn from_adaptor(
+        name: &str,
+        adaptor: &Adaptor,
+        administrator: Administrator,
+    ) -> Result<Self, String> {
+        let device = adaptor
+            .device(name)
+            .map_err(|error| error.problem().to_string())?;
         Ok(Self {
             device,
             administrator,
@@ -414,14 +417,30 @@ impl Drop for Live {
     }
 }
 
-/// The only place that names a driver: [`Adaptor::open`] takes a connection
-/// only in one. The adaptor chooses between them.
-fn open_device(
+/// Select the transport drivers for one authority. The caller opens the adaptor.
+pub(crate) fn prepare_device(
+    name: &str,
+    address: &Address<'_>,
+    options: &Options,
+) -> Result<(ListDriver, Administrator), String> {
+    let credentials = resolve_credentials(&ResolveOptions {
+        host: Some(address.host),
+        name: Some(name),
+        user: address.user,
+        password: None,
+        port: address.port,
+        ssh_port: address.ssh_port,
+        interactive: !options.no_prompt,
+    })?;
+    prepare_drivers(name, &address.carriers, &credentials, options.insecure)
+}
+
+fn prepare_drivers(
     name: &str,
     carriers: &[Carrier],
     credentials: &Credentials,
     insecure: bool,
-) -> Result<(Device, Administrator), String> {
+) -> Result<(ListDriver, Administrator), String> {
     let account = AccountRef {
         name: credentials.user.as_str().into(),
         authority: name.into(),
@@ -454,13 +473,10 @@ fn open_device(
         let access = readers.iter().find_map(|read| read().ok());
         access.is_some_and(|access| is_administrator(&access))
     };
-    Adaptor::open([(name, drivers)], Providers::in_memory())
-        .and_then(|adaptor| adaptor.device(name))
-        .map(|device| {
-            let administrator: Administrator = LazyCell::new(Box::new(read));
-            (device, administrator)
-        })
-        .map_err(|error| error.problem().to_string())
+    Ok((
+        ListDriver::new(drivers, ListRule::Ordered),
+        LazyCell::new(Box::new(read)),
+    ))
 }
 
 /// An account that the device does not know, such as one of a TACACS+ server,
@@ -975,3 +991,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod connection_tests;

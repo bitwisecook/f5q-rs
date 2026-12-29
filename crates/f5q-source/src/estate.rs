@@ -14,13 +14,13 @@
 //! The definition holds no password. A device gets its credentials as
 //! `bigip://ADDRESS` does.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use bigip_control::estate::{Estate, Field, Functions, Item, Labels};
+use bigip_control::blocking::{Adaptor, Estate as ConnectedEstate, ListDriver, Providers};
+use bigip_control::estate::{Estate, Field, Functions, Labels};
 
 use crate::input::read_input;
-use crate::live::{Address, Live};
+use crate::live::{Address, Administrator, Live, prepare_device};
 use crate::{Named, Options, Source};
 
 /// The start of an input that names the file of an estate.
@@ -32,19 +32,73 @@ pub const ESTATE: &str = "estate:";
 /// # Errors
 /// The file cannot be read, is not a definition, or has no BIG-IP.
 pub fn open(path: &str, options: &Options) -> Result<Vec<Named>, String> {
-    let (path, members) = read(path)?;
+    Ok(open_with_definition(path, options)?.sources)
+}
+
+/// A canonical estate definition and its selected query sources.
+pub struct OpenedEstate {
+    pub definition: Estate,
+    pub sources: Vec<Named>,
+}
+
+/// Opens the selected sources on one SDK adaptor and retains the definition
+/// for consumers that also display the estate topology.
+///
+/// # Errors
+/// Invalid definition, missing members or an adaptor registration error.
+pub fn open_with_definition(path: &str, options: &Options) -> Result<OpenedEstate, String> {
+    let (path, definition, members) = read(path)?;
     let directory = Path::new(path).parent().unwrap_or(Path::new(""));
-    let named = members.into_iter().map(|member| {
-        let source = member
-            .open(directory, options)
-            .unwrap_or_else(Source::Fault);
-        Named {
-            uri: format!("bigip://{}", member.name),
-            name: Some(member.name),
-            source,
-        }
-    });
-    Ok(named.collect())
+    let mut pending = Vec::new();
+    let mut drivers = Vec::new();
+    for member in &members {
+        let prepared = member
+            .prepare(directory, options)
+            .map(|prepared| match prepared {
+                Prepared::File(source) => Pending::File(source),
+                Prepared::Live(driver, administrator) => {
+                    drivers.push((member.name.as_str(), driver));
+                    Pending::Live(administrator)
+                }
+            });
+        pending.push(prepared);
+    }
+    let adaptor = Adaptor::open(drivers, Providers::in_memory())
+        .map_err(|error| error.problem().to_string())?;
+    let estate = ConnectedEstate::new(adaptor, Vec::new());
+    let sources = members
+        .into_iter()
+        .zip(pending)
+        .map(|(member, pending)| {
+            let source = match pending {
+                Ok(Pending::File(source)) => source,
+                Ok(Pending::Live(administrator)) => {
+                    Live::from_adaptor(&member.name, estate.adaptor(), administrator)
+                        .map_or_else(Source::Fault, |live| Source::Device(Box::new(live)))
+                }
+                Err(error) => Source::Fault(error),
+            };
+            Named {
+                uri: format!("bigip://{}", member.name),
+                name: Some(member.name),
+                source,
+            }
+        })
+        .collect();
+    Ok(OpenedEstate {
+        definition,
+        sources,
+    })
+}
+
+enum Prepared {
+    File(Source),
+    Live(ListDriver, Administrator),
+}
+
+enum Pending {
+    File(Source),
+    Live(Administrator),
 }
 
 /// How to reach one device of the definition.
@@ -59,7 +113,7 @@ pub(crate) struct Reach {
 
 /// The one device that `FILE#NAME` names, for a command that logs in to it.
 pub(crate) fn reach(path: &str) -> Result<Reach, String> {
-    let (path, members) = read(path)?;
+    let (path, _, members) = read(path)?;
     let [member] = members.as_slice() else {
         return Err(format!(
             "{path}: the estate has more than one device. Add #NAME to choose it"
@@ -81,13 +135,13 @@ pub(crate) fn reach(path: &str) -> Result<Reach, String> {
 }
 
 /// The path of the file, and the devices that `FILE` or `FILE#NAME` names.
-fn read(path: &str) -> Result<(&str, Vec<Member>), String> {
+fn read(path: &str) -> Result<(&str, Estate, Vec<Member>), String> {
     let (path, only) = match path.rsplit_once('#') {
         Some((file, name)) if !Path::new(path).exists() => (file, Some(name)),
         _ => (path, None),
     };
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    let mut members = members(&text).map_err(|error| format!("{path}: {error}"))?;
+    let (definition, mut members) = members(&text).map_err(|error| format!("{path}: {error}"))?;
     if members.is_empty() {
         return Err(format!("{path}: the estate has no BIG-IP device"));
     }
@@ -97,7 +151,7 @@ fn read(path: &str) -> Result<(&str, Vec<Member>), String> {
             return Err(format!("{path}: the estate has no BIG-IP device {only}"));
         }
     }
-    Ok((path, members))
+    Ok((path, definition, members))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -107,34 +161,20 @@ struct Member {
     labels: Labels,
 }
 
-fn members(text: &str) -> Result<Vec<Member>, String> {
+fn members(text: &str) -> Result<(Estate, Vec<Member>), String> {
     let estate = Estate::from_text(text, &Functions::new()).map_err(|error| error.to_string())?;
-    let sites: BTreeMap<_, _> = estate
-        .items
+    let snapshot = estate.snapshot([]).map_err(|error| error.to_string())?;
+    let members = snapshot
+        .configured_devices()
         .iter()
-        .filter_map(|item| match item {
-            Item::Site(site) => Some((&site.name, given(site.labels.as_ref())?)),
-            _ => None,
-        })
-        .collect();
-    let mut found = Vec::new();
-    for item in &estate.items {
-        let Item::Device(device) = item else {
-            continue;
-        };
-        if given(device.kind.as_ref()).is_some_and(|kind| kind != "bigip") {
-            continue;
-        }
-        let site = given(device.site.as_ref()).and_then(|site| sites.get(site));
-        let mut labels = site.copied().cloned().unwrap_or_default();
-        labels.extend(given(device.labels.as_ref()).cloned().unwrap_or_default());
-        found.push(Member {
+        .filter(|device| given(device.kind.as_ref()).is_none_or(|kind| kind == "bigip"))
+        .map(|device| Member {
             name: device.name.clone(),
             address: given(device.address.as_ref()).cloned(),
-            labels,
-        });
-    }
-    Ok(found)
+            labels: given(device.labels.as_ref()).cloned().unwrap_or_default(),
+        })
+        .collect();
+    Ok((estate, members))
 }
 
 fn given<T>(field: Option<&Field<T>>) -> Option<&T> {
@@ -158,11 +198,11 @@ impl Member {
             .transpose()
     }
 
-    fn open(&self, directory: &Path, options: &Options) -> Result<Source, String> {
+    fn prepare(&self, directory: &Path, options: &Options) -> Result<Prepared, String> {
         if let Some(archive) = self.label("archive") {
             let path = directory.join(archive);
             return read_input(&path.to_string_lossy(), false, &options.passphrase)
-                .map(Source::File)
+                .map(|input| Prepared::File(Source::File(input)))
                 .map_err(|error| error.to_string());
         }
         let address = Address {
@@ -172,7 +212,8 @@ impl Member {
             port: self.port("port")?,
             ssh_port: self.port("ssh-port")?,
         };
-        Live::connect(&self.name, &address, options).map(|live| Source::Device(Box::new(live)))
+        prepare_device(&self.name, &address, options)
+            .map(|(driver, administrator)| Prepared::Live(driver, administrator))
     }
 }
 
@@ -185,7 +226,7 @@ mod tests {
         let text = "estate shops\nsite east -labels {user reader connect rest} {\n    \
              device a -address 192.0.2.1 -labels {connect tmsh}\n}\n\
              device fw -kind firewall -address 192.0.2.9\ndevice b -labels {archive b.ucs}\n";
-        let found = members(text).unwrap();
+        let (_, found) = members(text).unwrap();
         let names: Vec<_> = found.iter().map(|member| member.name.as_str()).collect();
         assert_eq!(names, ["a", "b"]);
         assert_eq!(found[0].labels["user"], "reader");

@@ -1,48 +1,53 @@
 # F5Q
 
-F5Q is a jq-style query language and the `f5-query` CLI for BIG-IP. Use it
-to query configuration files and archives, lint iRules, or work with a
-BIG-IP through the managed appliance adapter.
+F5Q is a jq-style query language for BIG-IP. This repository maintains its
+engine, source readers and language APIs. The
+[f5-cli releases](https://github.com/bitwisecook/f5-cli/releases) provide the
+`f5q` executable and the `f5 query` command.
 
 - [Query manual](docs/references/f5_query/manual.md)
 - [Language grammar](docs/references/f5_query/dsl.md)
 - [Builtins](docs/references/f5_query/builtins.md)
-- [Download for Linux, macOS or Windows](https://github.com/bitwisecook/f5q-rs/releases)
-
-## Install
-
-On macOS or Linux, the installer downloads the release for your platform,
-verifies it against the release's `SHA256SUMS` (and its Cosign bundle when
-`cosign` is installed), and installs it as `f5`:
 
 ```sh
-# Download the newest release and install it. The script asks before each step.
-curl -fsSL https://github.com/bitwisecook/f5q-rs/releases/latest/download/install.sh | sh
+f5q --raw '.ltm.pool[]."full-path"' bigip.conf
+f5 query --raw '.ltm.pool[]."full-path"' bigip.conf
 ```
 
-It asks where to install, offers the optional tools some verbs use (`ssh`,
-`sshpass`, `tshark`) and shell completion, and updates an existing `f5` in
-place. Run `sh install.sh --help` on a downloaded copy for the environment
-overrides, such as `F5Q_PREFIX`, `F5Q_VERSION` and `F5Q_ASSUME_YES=1`.
+## Use F5Q in a browser
 
-To install by hand, download the asset for your target triple and verify it
-against the release's `SHA256SUMS` and its keyless Cosign bundle. The
-signing identity is
-`https://github.com/bitwisecook/f5q-rs/.github/workflows/release.yml@refs/tags/<tag>`
-and the OIDC issuer is `https://token.actions.githubusercontent.com`.
-Install it on your PATH as `f5-query` (or `f5-query.exe` on Windows). You can
-also install it as `f5` for the short invocations used in the manual.
+Download the browser binding and `SHA256SUMS` from the same
+[F5Q release](https://github.com/bitwisecook/f5q-rs/releases). Verify the archive
+with `sha256sum -c SHA256SUMS` and extract it. Serve its JavaScript and
+WebAssembly files from the same directory.
 
-```sh
-# Show the path of every pool in a saved configuration.
-f5-query query --raw '.ltm.pool[]."full-path"' bigip.conf
+```javascript
+import init, { run_query } from "./f5q_browser.js";
 
-# Do the same on a device. F5Q asks for the password, and it only reads.
-f5-query query --raw '.ltm.pool[]."full-path"' bigip://admin@192.0.2.1
-
-# Find problems in an iRule. The file does not change.
-f5-query irule lint example.irule
+await init();
+const sources = JSON.stringify([["saved.conf", configText]]);
+const pools = run_query('.ltm.pool[] | ."full-path"', sources, "raw", false);
 ```
+
+The binding reads the supplied configuration in memory. It returns an error
+if the query produces configuration edits.
+
+## Query a pinned SDK view
+
+An application that already has an SDK view can share it with F5Q. Pass
+`snapshot.snapshot().view()` for an SDK projected inventory snapshot,
+or pass the view returned by an SDK load.
+
+```rust
+let session = f5q_query::ReadOnlySession::from_view("edge", view);
+let links = session.query(r#".ltm.virtual[] | refs(.)"#)?;
+```
+
+The session walks the supplied view's graph and resolves object queries by
+catalogue kind and full path. The graph keeps the view's observed scope
+and generations. A reference outside that scope can remain unresolved.
+Queries run on the supplied data without a device connection. Start a
+new session when the SDK captures a new view.
 
 ## Build from source
 
@@ -54,8 +59,8 @@ two `.rev` files in sibling directories.
 # Get the BIG-IP libraries. The script puts them beside this directory.
 bash scripts/dev/sync-bigip-dependencies.sh
 
-# Build the command. The result is target/release/f5-query.
-cargo build --locked --release -p f5q-cli
+# Build the query engine and source reader.
+cargo build --locked -p f5q-query -p f5q-source
 
 # Run the tests. They use a simulated device, so they need no BIG-IP.
 cargo test --locked --workspace --all-features
@@ -68,16 +73,16 @@ cargo test --locked --workspace --all-features
 | `f5q-source` | Open a file, an archive, a device or an estate for a tool. [How the F5 tools name and open their sources](docs/design/f5/f5-sources.md) describes the inputs. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for devices and estates. |
 | `f5q-fixture` | Give tests a loopback BIG-IP over REST and SSH, and archives of the same configuration. | None |
 | `f5q-query` | Parse and evaluate F5Q. Disable default features for editor or WASM hosts. Enable `x509` for offline certificate inspection. | [bigip-conf-rs](https://github.com/bitwisecook/bigip-conf-rs) for configuration and [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) for Tcl semantics. |
-| `f5q-cli` | The `f5-query` executable. Disable default features to embed the offline flow explanation API. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for managed appliance operations, config libraries for files and archives, and Tcl libraries for iRules analysis. |
+| `f5q-browser` | Run read-only queries in JavaScript over saved configuration. | The F5Q engine with its default features disabled and `wasm-bindgen`. |
+| `f5q-cli` | Legacy command regression tests and the offline flow explanation API used by Tcl tooling. | [bigip-control-rs](https://github.com/bitwisecook/bigip-control-rs) for managed appliance operations, config libraries for files and archives, and Tcl libraries for iRules analysis. |
 
 [tcl-lsp](https://github.com/bitwisecook/tcl-lsp) embeds the query engine
 for editor queries and the offline flow explanation API in its MCP server.
 [bigip-report](https://github.com/bitwisecook/bigip-report) embeds the query
 engine for reporting and the browser query console.
 
-F5Q builds and publishes its own CLI release assets from `v*` tags. The
-release workflow can also build and check the same matrix without publishing
-from a branch.
+Older `f5-query` packages remain available in the
+[historical releases](https://github.com/bitwisecook/f5q-rs/releases).
 
 F5Q sources use the [MIT licence](LICENSE). Linked Tcl libraries keep their
 AGPL-3.0-or-later licence.

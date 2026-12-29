@@ -369,6 +369,7 @@ fn rest_objects_answer_queries_after_pull_writes_them_as_text() {
     assert_eq!(sent, requests);
     let scratch = Scratch::new();
     let input = scratch.write("pulled.conf", text.as_bytes());
+    // The pulled /Common/http is a monitor; the virtual refers to an HTTP profile.
     check_golden(
         "rest-pull.json",
         &json!({

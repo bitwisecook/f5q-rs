@@ -706,7 +706,6 @@
         [
           "checkout",
           [
-            "/Common/http",
             "/Shop/blue",
             "/Shop/route"
           ]

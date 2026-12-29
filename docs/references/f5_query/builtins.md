@@ -6143,8 +6143,11 @@ that doesn't carry metadata — load its PEM with
 Normalisation handled at the boundary: SAN strings are split
 on commas with the ``DNS:`` / ``IP:`` prefix stripped; the
 fingerprint is converted from ``SHA256/12:34:…`` to bare
-uppercase hex; ``serial-number`` is converted from decimal to
-uppercase hex; ``version`` is mapped from ``"3"`` to ``"v3"``;
+uppercase hex. For a ``sys file ssl-cert`` object, the helper
+uses the shared model's hexadecimal serial number and removes leading
+zeros to match PEM results. For other
+objects and dictionaries, it converts a decimal serial to
+uppercase hex. It maps ``version`` from ``"3"`` to ``"v3"``;
 ``key-type`` is mapped to cryptography's public-key class
 names (``rsa-public`` → ``RSAPublicKey``).  Fields BIG-IP's
 TMSH surface doesn't carry (``not_before``, ``sig_alg``,

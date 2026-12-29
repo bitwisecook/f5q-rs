@@ -13,27 +13,41 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 fetch_pinned_dependency() (
     name=$1
-    destination="$root/../$name"
+    destination=$2
     upstream="https://github.com/bitwisecook/$name.git"
-    tag=$(<"$root/$name.rev")
-    if [[ ! "$tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
-        echo "Expected a release or integration tag in the dependency pin file" >&2
+    pin=$(<"$root/$name.rev")
+    case "$pin" in
+        *[!0-9a-f]*) object_format= ;;
+        *)
+            case ${#pin} in
+                40) object_format=sha1 ;;
+                64) object_format=sha256 ;;
+                *) object_format= ;;
+            esac
+            ;;
+    esac
+    if [[ -n "$object_format" ]]; then
+        ref=$pin
+        fetch_ref=$pin
+    elif [[ "$pin" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+        ref="refs/tags/$pin"
+        fetch_ref="$ref:$ref"
+    else
+        echo "Expected a tag or full commit SHA in $name.rev" >&2
         exit 1
     fi
-    ref="refs/tags/$tag"
     if [[ -e "$destination" || -L "$destination" ]]; then
         if [[ -L "$destination" || ! -d "$destination/.git" ]] ||
-            [[ "$(git -C "$destination" config --local --get remote.origin.url)" != "$upstream" ]]; then
+            [[ "$(git -C "$destination" remote get-url origin | sed 's/\.git$//')" != "${upstream%.git}" ]]; then
             echo "Move the existing path before fetching $name: $destination" >&2
             exit 1
         fi
         if ! git -C "$destination" rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
-            git -C "$destination" fetch --quiet origin "$ref:$ref"
+            git -C "$destination" fetch --quiet --depth 1 origin "$fetch_ref"
         fi
         revision=$(git -C "$destination" rev-parse --verify "$ref^{commit}")
-        changes=$(git -C "$destination" status --porcelain)
-        if [[ -n "$changes" ]]; then
-            echo "Preserve your changes in $destination before switching to $tag" >&2
+        if [[ -n "$(git -C "$destination" status --porcelain)" ]]; then
+            echo "Preserve your changes in $destination before switching to $pin" >&2
             exit 1
         fi
         if [[ "$(git -C "$destination" rev-parse HEAD)" != "$revision" ]]; then
@@ -41,15 +55,21 @@ fetch_pinned_dependency() (
         fi
     else
         mkdir -p "$(dirname "$destination")"
-        scratch=$(mktemp -d "$root/../$name.XXXXXX")
+        scratch=$(mktemp -d "$destination.XXXXXX")
         trap 'rm -rf "$scratch"' EXIT
-        git clone --quiet --depth 1 --branch "$tag" --no-checkout "$upstream" "$scratch"
+        if [[ -n "$object_format" ]]; then
+            git -C "$scratch" init --quiet --object-format="$object_format"
+            git -C "$scratch" remote add origin "$upstream"
+            git -C "$scratch" fetch --quiet --depth 1 origin "$fetch_ref"
+        else
+            git clone --quiet --depth 1 --branch "$pin" --no-checkout "$upstream" "$scratch"
+        fi
         git -C "$scratch" -c advice.detachedHead=false checkout --quiet --detach "$ref^{commit}"
         mv "$scratch" "$destination"
     fi
 )
 
-fetch_pinned_dependency bigip-conf-rs
-fetch_pinned_dependency bigip-control-rs
-# bigip-conf-rs names the newest shared libraries, and the SDK builds with them.
-bash "$root/../bigip-conf-rs/scripts/dev/sync-bigip-conf-tree-rs.sh"
+# The SDK and F5Q resolve the same siblings to keep one object-model type.
+for name in bigip-conf-tree-rs bigip-archive-rs bigip-control-rs bigip-conf-rs; do
+    fetch_pinned_dependency "$name" "$root/../$name"
+done

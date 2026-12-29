@@ -32,6 +32,7 @@ bigip-object = { path = "../bigip-conf-tree-rs/crates/bigip-object" }
 bigip-archive = { path = "../bigip-archive-rs/crates/bigip-archive" }
 bigip-f5mku = { path = "../bigip-conf-rs/crates/bigip-f5mku" }
 bigip-call = { path = "../bigip-control-rs/crates/call" }
+bigip-estate = { path = "../bigip-control-rs/crates/estate" }
 bigip-adaptor = { path = "../bigip-control-rs/crates/adaptor" }
 bigip-control = { path = "../bigip-control-rs/crates/control" }
 bigip-control-protocol = { path = "../bigip-control-rs/bindings/protocol" }
