@@ -31,8 +31,9 @@ use crate::eval::{EvalContext, Root, Touched, evaluate_statement};
 use crate::inputs::{InputSpec, parse_input};
 use crate::objects::Supplied;
 use crate::value::Value;
-use crate::view::listed_partition;
+use crate::view::{ObjectGraph, listed_partition};
 use bigip_conf::hide::HIDDEN;
+use bigip_object::View;
 
 /// Explicit, ambient-free configuration for a query run.
 ///
@@ -302,6 +303,30 @@ impl ReadOnlySession {
             named_roots,
             options,
         })
+    }
+
+    /// Query one pinned SDK view without rebuilding its graph or expanding its scope.
+    ///
+    /// Pass the view from the SDK snapshot used for inventory and link inspection.
+    /// The session shares that observation across queries. Device-backed fields
+    /// retain the existing F5Q projection and secret handling.
+    #[must_use]
+    pub fn from_view(uri: impl Into<String>, view: &View) -> Self {
+        let uri = uri.into();
+        let sources = [(uri.clone(), String::new())];
+        let options = QueryOptions {
+            supplied: HashMap::from([(uri.clone(), Supplied::Device(vec![view.clone()]))]),
+            ..QueryOptions::default()
+        };
+        let root = build_root(&uri, "", &options);
+        *root.object_graph.borrow_mut() = Some(Rc::new(ObjectGraph::pinned(view)));
+        let roots = vec![root];
+        let named_roots = build_named_roots(&sources, &HashMap::new(), &roots, &options);
+        Self {
+            roots,
+            named_roots,
+            options,
+        }
     }
 
     /// Evaluate an expression against the session's sources in input order.
@@ -796,6 +821,108 @@ fn emit_merge_edits(
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn sdk_snapshot_keeps_its_view_and_resolves_exact_relationship_seeds() {
+        use bigip_object::{FieldState, Kind, ObjectRef, Observation, Provenance, Reason};
+        use std::time::{Duration, SystemTime};
+
+        let authority = "east-a";
+        let pool = ObjectRef::new("ltm/pool", "/Tenant/Apps/backend");
+        let monitor = ObjectRef::new("ltm/monitor/http", "/Tenant/Apps/backend");
+        let front = ObjectRef::new("ltm/virtual", "/Tenant/Apps/backend");
+        let pending = ObjectRef::new("ltm/virtual", "/Tenant/Apps/pending");
+        let observation = |key, generation| {
+            Observation::present(
+                authority,
+                key,
+                Provenance {
+                    source: "rest".into(),
+                    revision: Some(generation),
+                    complete: false,
+                },
+            )
+        };
+        let mut listener = observation(front.clone(), 7);
+        listener.fields.insert(
+            "default-pool".into(),
+            FieldState::explicit("/Tenant/Apps/backend"),
+        );
+        let mut unresolved = observation(pending.clone(), 9);
+        unresolved.fields.insert(
+            "default-pool".into(),
+            FieldState::explicit("/Tenant/Apps/missing"),
+        );
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(42);
+        let view = bigip_adaptor::observed(
+            authority,
+            vec![
+                observation(pool.clone(), 42),
+                observation(monitor, 10),
+                listener,
+                unresolved,
+            ],
+        )
+        .unwrap()
+        .with_read_at(time);
+
+        let session = ReadOnlySession::from_view("edge", &view);
+        let graph = session.roots[0].graph();
+        assert_eq!(graph.view().authority(), authority);
+        assert_eq!(graph.view().read_at(), Some(time));
+        assert!(!graph.view().is_complete(&Kind::new("ltm/pool")));
+        assert!(std::ptr::eq(
+            graph.view().observation(&pool).unwrap(),
+            view.observation(&pool).unwrap(),
+        ));
+        assert_eq!(
+            graph
+                .view()
+                .get(&front)
+                .unwrap()
+                .link("default-pool")
+                .unwrap()
+                .reference(),
+            &pool
+        );
+        assert_eq!(
+            graph
+                .view()
+                .get(&pending)
+                .unwrap()
+                .link("default-pool")
+                .unwrap_err()
+                .reason,
+            Reason::NotLoaded
+        );
+
+        let rendered = |query| {
+            let results = session.query(query).unwrap();
+            crate::output::render(&results[0].1, "raw").unwrap()
+        };
+        assert_eq!(
+            rendered(r#".ltm.virtual["/Tenant/Apps/backend"] | refs(.)"#).trim(),
+            "/Tenant/Apps/backend"
+        );
+        assert_eq!(
+            rendered(r#".ltm.pool["/Tenant/Apps/backend"] | referenced_by(.)"#).trim(),
+            "/Tenant/Apps/backend"
+        );
+        assert_eq!(
+            rendered(r#".ltm.virtual["/Tenant/Apps/pending"] | refs(.) | length"#).trim(),
+            "0"
+        );
+        assert_eq!(
+            rendered(".ltm.monitor[] | referenced_by(.) | length").trim(),
+            "0"
+        );
+        assert!(
+            session
+                .query(r#".ltm.pool[] | .description = "changed""#)
+                .is_err()
+        );
+        assert!(Rc::ptr_eq(&graph, &session.roots[0].graph()));
+    }
 
     #[test]
     fn sessions_share_parsed_sources_and_do_not_apply_edits() {

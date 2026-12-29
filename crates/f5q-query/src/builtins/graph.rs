@@ -71,11 +71,10 @@ fn object_relative_refs(
     };
     let root = root_for_uri(ctx, &obj.config_uri)?;
     let graph = whole_graph(&root);
-    let related = graph.neighbours(&obj.full_path, direction);
+    let related = graph.object_neighbours(&obj.kind, &obj.full_path, direction);
     let out: Vec<Value> = related
         .into_iter()
         .filter_map(Object::name)
-        .filter(|name| *name != obj.full_path)
         .map(|name| Value::Str(name.to_owned()))
         .collect();
     Ok(Value::List(out))

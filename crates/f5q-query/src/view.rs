@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use bigip_conf::graph::{registry_kind, top};
 use bigip_conf_tree::objects::{analyse_code, read_objects};
 use bigip_conf_tree::{ltm, tmsh};
-use bigip_object::{Coverage, Input, Object, Schema, Via, View};
+use bigip_object::{Coverage, Input, Object, ObjectRef, Schema, Via, View};
 use tcl_registry::bigip::{reference_edges_from, reference_targets};
 
 use crate::facts::native_inputs;
@@ -72,7 +72,10 @@ pub(crate) enum Direction {
 
 /// The links between the objects of one or more sources.
 #[derive(Clone, Debug)]
-pub struct ObjectGraph(View);
+pub struct ObjectGraph {
+    view: View,
+    pinned: bool,
+}
 
 /// Reads text sources into one view, and names each definition that is not
 /// merged.
@@ -307,18 +310,29 @@ impl ObjectGraph {
     /// The graph of sources that form one namespace.
     #[must_use]
     pub fn of(sources: &[GraphSource<'_>]) -> Self {
-        Self(read_sources(sources).0)
+        Self {
+            view: read_sources(sources).0,
+            pinned: false,
+        }
+    }
+
+    /// Shares the SDK's immutable view, including its scope and evidence.
+    pub(crate) fn pinned(view: &View) -> Self {
+        Self {
+            view: view.clone(),
+            pinned: true,
+        }
     }
 
     /// The view that holds the objects.
     #[must_use]
     pub fn view(&self) -> &View {
-        &self.0
+        &self.view
     }
 
     /// The names of the objects that are not part of another.
     pub(crate) fn names(&self) -> BTreeSet<&str> {
-        self.0
+        self.view
             .objects()
             .filter(|object| object.parent().is_none())
             .filter_map(Object::name)
@@ -328,11 +342,38 @@ impl ObjectGraph {
     /// The objects one link away from each object with this name, in the
     /// order of kind and name. A link of a part counts as one of its owner.
     pub(crate) fn neighbours(&self, name: &str, direction: Direction) -> Vec<Object<'_>> {
-        let seeds: Vec<Object<'_>> = self
-            .0
+        let seeds = self
+            .view
             .objects()
-            .filter(|object| object.parent().is_none() && object.name() == Some(name))
-            .collect();
+            .filter(|object| object.parent().is_none() && object.name() == Some(name));
+        Self::walk(seeds, direction)
+    }
+
+    /// For an SDK snapshot, use the exact source key supplied by the query object.
+    pub(crate) fn object_neighbours(
+        &self,
+        kind: &str,
+        name: &str,
+        direction: Direction,
+    ) -> Vec<Object<'_>> {
+        if self.pinned {
+            let key = ObjectRef::new(kind, name);
+            return Self::walk(self.view.get(&key), direction)
+                .into_iter()
+                .filter(|target| target.reference() != &key)
+                .collect();
+        }
+        self.neighbours(name, direction)
+            .into_iter()
+            .filter(|target| target.name() != Some(name))
+            .collect()
+    }
+
+    fn walk<'a>(
+        seeds: impl IntoIterator<Item = Object<'a>>,
+        direction: Direction,
+    ) -> Vec<Object<'a>> {
+        let seeds: Vec<_> = seeds.into_iter().collect();
         let mut found = Vec::new();
         let mut seen: HashSet<Object<'_>> = seeds.iter().copied().collect();
         let mut stack = seeds;
