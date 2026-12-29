@@ -985,7 +985,7 @@ fn irule_source_lint_findings(
     Vec<crate::commands::validate::SuppressedFinding>,
 ) {
     use bigip_conf::lint::{Finding, LintCategory, SourceLocation};
-    use tcl_cli_support::diagnostics::irule_source_report;
+    use tcl_cli_support::diagnostics::{IruleTarget, irule_source_report_for};
     use tcl_core_types::Severity;
     use tcl_ide_diagnostics::diagnostic_policy::{
         CodeDecision, Finding as SourceFinding, Outcome, Policy, PolicyLayer, Report,
@@ -1016,11 +1016,14 @@ fn irule_source_lint_findings(
             }
             _ => Vec::new(),
         };
-        let mut add = |path: &str, file_path: Option<&str>, rule: &str, offset: u32| {
-            let report = irule_source_report(
+        let mut add = |path: &str, file_path: Option<&str>, rule: &str, offset: u32, module| {
+            let report = irule_source_report_for(
                 &tcl_lexer::normalise_lone_cr(rule),
                 file_path,
-                version,
+                IruleTarget {
+                    bigip_version: version,
+                    module,
+                },
                 &policy,
                 args.show_suppressed,
                 args.ignore_source_suppressions,
@@ -1077,11 +1080,11 @@ fn irule_source_lint_findings(
             .iter()
             .find(|input| input.origin == *origin && input.rule_full_path.is_none())
         {
-            add(&input.label, Some(&input.label), source, 0);
+            add(&input.label, Some(&input.label), source, 0, None);
         } else {
             for rule in bigip_conf::rule_extract::find_embedded_rules(source) {
                 if let Ok(offset) = u32::try_from(rule.body_start_offset) {
-                    add(&rule.full_path, None, &rule.body, offset);
+                    add(&rule.full_path, None, &rule.body, offset, Some(rule.module));
                 }
             }
         }
