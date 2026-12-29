@@ -56,6 +56,8 @@ bigip-f5mku = { workspace = true, optional = true }
 
 [dev-dependencies]
 f5q-fixture = { path = "../f5q-fixture" }
+flate2 = "1"
+tar = "0.4"
 
 [features]
 default = ["cli"]

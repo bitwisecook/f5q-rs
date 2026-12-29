@@ -358,6 +358,7 @@ password = "alias-password"
         };
         let opts = ResolveOptions {
             host: Some("edge"),
+            name: None,
             user: (mode == "explicit").then_some("explicit-user"),
             password: None,
             port: None,

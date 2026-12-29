@@ -160,7 +160,7 @@ mod tests {
             let path = directory.join(format!("a b~é {name}"));
             std::fs::copy(fixture.join(name), &path).unwrap();
             let path = path.to_str().unwrap();
-            let input = read_input(path, &options).unwrap();
+            let input = read_input(path, false, &options).unwrap();
             assert!(input.archive.is_some(), "{name}");
             let expected = read_path(path, false, &options).unwrap();
             assert_eq!((input.uri, input.source), expected, "{name}");
