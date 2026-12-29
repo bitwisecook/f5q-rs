@@ -105,6 +105,14 @@ cargo build --locked -p f5q-query -p f5q-source
 cargo test --locked --workspace --all-features
 ```
 
+For the browser build, use Clang and LLVM's archiver for the WebAssembly
+target:
+
+```sh
+CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar \
+  cargo build --locked --release --target wasm32-unknown-unknown -p f5q-browser
+```
+
 ## Rust packages
 
 | Package | Purpose | Dependencies |

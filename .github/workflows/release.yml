@@ -17,6 +17,7 @@ jobs:
         working-directory: f5q-rs
     env:
       CC_wasm32_unknown_unknown: clang
+      AR_wasm32_unknown_unknown: llvm-ar
     steps:
       - name: Check out the SHA-256 repository
         working-directory: .
