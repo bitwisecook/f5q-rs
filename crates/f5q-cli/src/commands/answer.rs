@@ -38,10 +38,13 @@ pub(crate) fn answer_each(
     form: Form,
     mut run: impl FnMut(&Configuration) -> anyhow::Result<Answer>,
 ) -> anyhow::Result<Answer> {
-    let inputs: Vec<_> = inputs
+    let inputs: Vec<String> = inputs
         .iter()
-        .map(|input| input.to_string_lossy().into_owned())
-        .collect();
+        .map(|input| {
+            let input = input.to_str().map(str::to_owned);
+            input.ok_or_else(|| anyhow::anyhow!("input path is not representable as Unicode"))
+        })
+        .collect::<anyhow::Result<_>>()?;
     let all = configurations(&inputs, &sources.to_options()).map_err(anyhow::Error::msg)?;
     if let ([only], false) = (all.found.as_slice(), all.estate) {
         return run(only);

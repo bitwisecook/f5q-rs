@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use bigip_archive::ucs::{is_pgp_bytes, is_ucs_bytes, ucs_archive_to_scf};
+use bigip_archive::ucs::{is_pgp_bytes, is_ucs_bytes, ucs_archive_to_scf_source};
 use bigip_conf::convert::scf_to_as3;
 use bigip_conf::input::resolve_passphrase;
 use bigip_conf::parser::parse_bigip_conf;
@@ -62,14 +62,18 @@ fn run_ucs2scf(
     }
     let opts = passphrase.to_options();
     let provider = || resolve_passphrase(&opts);
-    let text = match ucs_archive_to_scf(&data, &provider, false, path) {
+    let text = match ucs_archive_to_scf_source(&data, &provider, false, path) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("error: {e}");
             return Ok(2);
         }
     };
-    write_text_output(&OutputTarget::from_arg(output), &text)?;
+    if let Err(error) = text.require_faithful() {
+        eprintln!("error: {error}");
+        return Ok(2);
+    }
+    write_text_output(&OutputTarget::from_arg(output), text.text())?;
     Ok(0)
 }
 
@@ -95,6 +99,9 @@ fn run_scf2as3(
 
     write_text_output(&OutputTarget::from_arg(output), &output_text)?;
 
+    for warning in &report_data.warnings {
+        eprintln!("warning: {warning}");
+    }
     if report {
         eprintln!(
             "as3: mapped {} object(s); {} unmapped",

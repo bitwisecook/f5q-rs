@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use bigip_conf::hide::{HIDDEN, SecretValue, secrets_in_block};
 use bigip_conf_tree::canonical::Canon;
 use bigip_conf_tree::parser::{BigipConfig, parse_bigip_conf};
+use bigip_conf_tree::range::StanzaSourceIndex;
 use f5q_query::supplied::is_supplied;
 use f5q_query::view::{TextSource, listed_partition, read_view};
 use serde::Serialize;
@@ -121,6 +122,8 @@ fn table_to_kind(table: &str) -> Option<&'static str> {
 /// An object of a configuration.
 struct Entry {
     fields: Value,
+    /// For an iRule, whether the text has the brace that ends it.
+    rule_closed: Option<bool>,
     secrets: Vec<SecretValue>,
     /// The settings with a hidden secret.
     hidden: BTreeSet<String>,
@@ -232,7 +235,7 @@ pub fn compare(before: Side<'_>, after: Side<'_>) -> Diff {
     diff.removed = only(&a, &b, "removed");
     for (key, entry) in &a {
         let Some(other) = b.get(key) else { continue };
-        let fields = changed_fields(&entry.fields, &other.fields);
+        let fields = changed_fields(entry, other);
         if !fields.is_empty() {
             diff.modified
                 .push(change(&key.0, &key.1, "modified", fields));
@@ -286,6 +289,7 @@ fn inventory(
         .filter_map(|object| Some((object.kind().as_str(), object.name()?)))
         .collect();
 
+    let shells = StanzaSourceIndex::new(text);
     let mut typed = BTreeMap::new();
     for placed in &config.objects {
         if let Some(kind) = table_to_kind(placed.table_name) {
@@ -321,10 +325,17 @@ fn inventory(
         let known = typed
             .get_key_value(&(family, path))
             .filter(|_| module == "ltm");
+        let mut rule_closed = None;
         let (kind, fields) = match known {
-            Some(((family, _), object)) => {
-                let mut fields = object.canon_fields();
+            Some(((family, _), typed)) => {
+                let mut fields = typed.canon_fields();
                 offsets_to_text(&mut fields, text);
+                if *family == "rule" {
+                    // The typed object has a trimmed body.
+                    fields["source"] = Value::String(object.body.clone());
+                    let shell = object.range.and_then(|range| shells.at(range.start));
+                    rule_closed = shell.map(|shell| shell.closed);
+                }
                 ((*family).to_owned(), fields)
             }
             None => (kind, Value::Null),
@@ -333,6 +344,7 @@ fn inventory(
             (kind, path.to_owned()),
             Entry {
                 fields,
+                rule_closed,
                 secrets,
                 hidden,
                 own,
@@ -432,12 +444,18 @@ fn changed_secrets<'a>(before: &'a Entry, after: &'a Entry) -> Vec<(&'a str, boo
 }
 
 /// Compare the interesting fields of two objects.
-fn changed_fields(before: &Value, after: &Value) -> Vec<FieldChange> {
+fn changed_fields(before: &Entry, after: &Entry) -> Vec<FieldChange> {
     let mut changes = Vec::new();
+    let both_closed = before.rule_closed == Some(true) && after.rule_closed == Some(true);
     for &field in INTERESTING_FIELDS {
-        let (b, a) = (field_value(before, field), field_value(after, field));
+        let (b, a) = (
+            field_value(&before.fields, field),
+            field_value(&after.fields, field),
+        );
         let is_default = |value: &str| value.is_empty() || is_one_of(DEFAULTS, field, value);
-        let same = b == a || (b.is_empty() || a.is_empty()) && is_default(&b) && is_default(&a);
+        let same = b == a
+            || (b.is_empty() || a.is_empty()) && is_default(&b) && is_default(&a)
+            || field == "source" && both_closed && tcl_irules::same_rule_source_for_diff(&b, &a);
         if !same {
             changes.push(FieldChange {
                 field,
@@ -445,6 +463,15 @@ fn changed_fields(before: &Value, after: &Value) -> Vec<FieldChange> {
                 after: a,
             });
         }
+    }
+    if let (Some(a), Some(b)) = (before.rule_closed, after.rule_closed)
+        && a != b
+    {
+        changes.push(FieldChange {
+            field: "stanza_closed",
+            before: a.to_string(),
+            after: b.to_string(),
+        });
     }
     changes
 }
@@ -459,9 +486,6 @@ fn field_value(object: &Value, field: &str) -> String {
     let Some(value) = object.get(field) else {
         return String::new();
     };
-    if field == "source" {
-        return normalise_irule_source(value.as_str().unwrap_or(""));
-    }
     if let Value::String(value) = value {
         let value = unquoted(value);
         return if value == "none" { "" } else { value }.to_owned();
@@ -533,19 +557,6 @@ fn unquoted(word: &str) -> &str {
         .and_then(|word| word.strip_suffix('"'))
         .filter(|word| !word.contains(['"', '\\']))
         .unwrap_or(word)
-}
-
-/// Strip comments and collapse whitespace.
-fn normalise_irule_source(source: &str) -> String {
-    let mut no_comments = String::with_capacity(source.len());
-    for line in source.split_inclusive('\n') {
-        let body = line.find('#').map_or(line, |idx| &line[..idx]);
-        no_comments.push_str(body);
-        if body.len() < line.len() && line.ends_with('\n') {
-            no_comments.push('\n');
-        }
-    }
-    no_comments.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

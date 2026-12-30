@@ -8,7 +8,7 @@
 //! object to delete.
 
 use bigip_object::{FieldState, Object};
-use tcl_registry::base_objects::is_base_object;
+use tcl_bigip_schema::base_objects::is_base_object;
 
 /// Supplied objects that the registry does not have.
 const OBJECTS: [(&str, &str); 18] = [

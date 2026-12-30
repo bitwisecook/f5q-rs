@@ -15,7 +15,7 @@ use std::path::Path;
 
 use bigip_conf::lint::{Finding, SEVERITIES, run_lint};
 use tcl_cli_support::{OutputTarget, write_text_output};
-use tcl_lsp_core::diagnostic_policy::Reason;
+use tcl_ide_diagnostics::diagnostic_policy::Reason;
 
 pub(crate) struct SuppressedFinding {
     pub finding: Finding,

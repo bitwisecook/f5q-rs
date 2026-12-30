@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::Context;
 use bigip_conf::parser::header::{ObjectTypeIndex, parse_generic_header};
 use bigip_conf::parser::helpers::extract_blocks;
-use tcl_registry::BigipRegistry;
+use tcl_bigip_schema::BigipRegistry;
 
 use crate::cli::FormatArgs;
 
@@ -33,7 +33,7 @@ pub fn run_split(
     } else {
         let bytes =
             std::fs::read(input).with_context(|| format!("failed to read {}", input.display()))?;
-        String::from_utf8_lossy(&bytes).into_owned()
+        String::from_utf8(bytes).with_context(|| format!("invalid UTF-8 in {}", input.display()))?
     };
 
     std::fs::create_dir_all(output)
@@ -97,15 +97,8 @@ pub fn run_split(
 
 /// Return the `/Common/` etc. partition prefix of an identifier, or `""`.
 fn partition_of(identifier: &str) -> String {
-    if identifier.is_empty() || !identifier.starts_with('/') {
-        return String::new();
-    }
-    let parts: Vec<&str> = identifier.splitn(3, '/').collect();
-    if parts.len() >= 2 {
-        format!("/{}/", parts[1])
-    } else {
-        String::new()
-    }
+    bigip_conf_tree::object_names::object_path_partition(identifier)
+        .map_or_else(String::new, |partition| format!("/{partition}/"))
 }
 
 /// Full text of a stanza including its header line: walk back from the opening

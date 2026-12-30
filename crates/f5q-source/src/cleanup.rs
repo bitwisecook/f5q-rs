@@ -9,7 +9,7 @@ use bigip_conf::graph::registry_kind;
 use bigip_conf_tree::tmsh::stanzas;
 use bigip_object::{Direction, Kind, Object, View};
 use f5q_query::supplied::is_supplied_name;
-use tcl_registry::bigip::reference_edges_from;
+use tcl_bigip_schema::reference_edges_from;
 
 use crate::configuration::Configuration;
 

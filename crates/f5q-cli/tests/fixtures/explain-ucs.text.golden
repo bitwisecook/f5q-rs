@@ -17,4 +17,4 @@ explain virtual: /Common/vs_web
 
   default pool:
     /Common/web_pool (round-robin)
-      member /Common/10.0.0.1:80 addr=10.0.0.1
+      member /Common/10.0.0.1:80 addr=10.0.0.1 port=80

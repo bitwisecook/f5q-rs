@@ -10,8 +10,10 @@ use std::io::Read as _;
 use std::path::Path;
 use std::rc::Rc;
 
-use bigip_archive::{ConfigSet, UcsError, is_pgp_bytes, is_ucs_bytes, open, ucs_archive_to_scf};
-use bigip_conf::input::{PassphraseOptions, PathError, read_path, resolve_passphrase};
+use bigip_archive::{
+    ConfigSet, UcsError, is_pgp_bytes, is_ucs_bytes, open, ucs_archive_to_scf_source,
+};
+use bigip_conf::input::{PassphraseOptions, PathError, read_source, resolve_passphrase};
 
 pub struct Input {
     /// The path, or `-`.
@@ -19,15 +21,26 @@ pub struct Input {
     pub uri: String,
     pub source: String,
     pub archive: Option<Rc<ConfigSet>>,
+    /// An error if the text does not hold each byte of the file. An edit of it
+    /// would then change bytes that the person did not name.
+    pub faithful: Result<(), PathError>,
 }
 
-/// Reads a file, or the standard input for `-`. `strict` refuses text that is
-/// not UTF-8.
+/// Reads a file, or the standard input for `-`. `strict` refuses text that
+/// does not hold each byte of the file.
 pub fn read_input(
     path: &str,
     strict: bool,
     options: &PassphraseOptions,
 ) -> Result<Input, PathError> {
+    let mut input = read_any(path, options)?;
+    if strict {
+        std::mem::replace(&mut input.faithful, Ok(()))?;
+    }
+    Ok(input)
+}
+
+fn read_any(path: &str, options: &PassphraseOptions) -> Result<Input, PathError> {
     let stdin = path == "-";
     let suffix = Path::new(path).extension();
     let archive_name = suffix.is_some_and(|suffix| {
@@ -55,27 +68,25 @@ pub fn read_input(
         return read_archive(path, uri, &raw, label, options);
     }
     if stdin {
-        let source = match String::from_utf8(raw) {
-            Ok(text) => text,
-            Err(error) if strict => {
-                let error = error.utf8_error();
-                return Err(PathError::Io(format!("invalid UTF-8 in input: {error}")));
-            }
-            Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
-        };
+        let faithful = std::str::from_utf8(&raw)
+            .map(|_| ())
+            .map_err(|error| PathError::Io(format!("invalid UTF-8 in input: {error}")));
         return Ok(Input {
             path: path.to_owned(),
             uri,
-            source,
+            source: String::from_utf8_lossy(&raw).into_owned(),
             archive: None,
+            faithful,
         });
     }
-    let (uri, source) = read_path(path, strict, options)?;
+    let input = read_source(path, false, options)?;
+    let faithful = input.require_faithful();
     Ok(Input {
         path: path.to_owned(),
-        uri,
-        source,
+        uri: input.uri,
+        source: input.source,
         archive: None,
+        faithful,
     })
 }
 
@@ -99,15 +110,19 @@ fn read_archive(
     // The adaptor refuses an archive that is not all UTF-8, or that is over a
     // limit. Its text can still answer a query.
     let archive = open::open(raw, &open_options).ok().map(Rc::new);
-    let source = match &archive {
-        Some(archive) => archive.text(),
-        None => ucs_archive_to_scf(raw, &provider, false, label)?,
+    let (source, faithful) = if let Some(archive) = &archive {
+        (archive.text(), Ok(()))
+    } else {
+        let source = ucs_archive_to_scf_source(raw, &provider, false, label)?;
+        let faithful = source.require_faithful().map_err(PathError::from);
+        (source.text().to_owned(), faithful)
     };
     Ok(Input {
         path: path.to_owned(),
         uri,
         source,
         archive,
+        faithful,
     })
 }
 
@@ -128,6 +143,7 @@ fn file_uri(path: &str) -> Result<String, PathError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bigip_conf::input::read_path;
 
     /// An open archive has the URI and text that every other command sees.
     #[test]
