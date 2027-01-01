@@ -1421,6 +1421,9 @@ dependencies = [
 name = "f5q-browser"
 version = "2.2.8"
 dependencies = [
+ "bigip-adaptor",
+ "bigip-call",
+ "bigip-control-protocol",
  "f5q-query",
  "serde_json",
  "wasm-bindgen",

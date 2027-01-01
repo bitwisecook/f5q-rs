@@ -6,6 +6,10 @@
 //! The caller supplies saved configuration as ordered JSON pairs of source
 //! names and SCF text. The browser build omits the engine's network features.
 
+mod inventory;
+
+pub use inventory::{InventoryCursor, InventoryMatches, InventoryPage, PinnedInventory};
+
 use f5q_query::{QueryOptions, output, run_query as evaluate_query};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};

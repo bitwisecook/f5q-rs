@@ -1,0 +1,58 @@
+[
+  {
+    "authority": "site",
+    "member": "machineId:lab",
+    "version": "21.1.0.1",
+    "build": "0.0.26",
+    "read_at_ms": 100,
+    "observations": [
+      {
+        "key": {"kind": "ltm/pool", "name": "/Common/back"},
+        "source": "rest",
+        "presence": "present",
+        "revision": "9007199254740993",
+        "fields": {"description": {"state": "known", "value": {"type": "text", "value": "backend"}}},
+        "parts": []
+      },
+      {
+        "key": {"kind": "ltm/pool", "name": "/Common/later"},
+        "source": "rest",
+        "presence": "present",
+        "revision": "2",
+        "fields": {"description": {"state": "unread"}},
+        "parts": []
+      }
+    ]
+  },
+  {
+    "authority": "site",
+    "member": "machineId:lab",
+    "version": "21.1.0.1",
+    "build": "0.0.26",
+    "read_at_ms": 200,
+    "observations": [
+      {
+        "key": {"kind": "ltm/virtual", "name": "/Common/front"},
+        "source": "rest",
+        "presence": "present",
+        "revision": "7",
+        "fields": {
+          "default-pool": {"state": "known", "value": {"type": "text", "value": "/Common/back"}},
+          "destination": {"state": "known", "value": {"type": "endpoint", "value": "192.0.2.1%42:443"}}
+        },
+        "parts": []
+      },
+      {
+        "key": {"kind": "ltm/virtual", "name": "/Common/pending"},
+        "source": "rest",
+        "presence": "present",
+        "revision": "9",
+        "fields": {
+          "default-pool": {"state": "known", "value": {"type": "text", "value": "/Common/missing"}},
+          "destination": {"state": "known", "value": {"type": "endpoint", "value": "192.0.2.1:443"}}
+        },
+        "parts": []
+      }
+    ]
+  }
+]
